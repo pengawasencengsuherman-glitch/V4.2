@@ -58,7 +58,8 @@ object SpectraQuantEngine {
         candlesM15: List<Candle>,
         candlesH1: List<Candle>,
         candlesM5: List<Candle> = emptyList(),
-        keyLevels: KeyPriceLevels? = null
+        keyLevels: KeyPriceLevels? = null,
+        extraCostPerOzUsd: Double = 0.0
     ): SpectraQuantSignal? {
         if (candlesM15.size < 28) return null
 
@@ -104,11 +105,8 @@ object SpectraQuantEngine {
                 (direction == ApexDirection.SELL && f.vote < 0)
         }
 
-        val entry = when (direction) {
-            ApexDirection.BUY -> quote?.ask ?: lastBar.close
-            ApexDirection.SELL -> quote?.bid ?: lastBar.close
-            ApexDirection.NEUTRAL -> quote?.mid ?: lastBar.close
-        }
+        val entry = quote?.mid ?: lastBar.close
+        val totalCostPerOz = spread + extraCostPerOzUsd.coerceAtLeast(0.0)
 
         val isMarketAlive = entry <= 0.0 || (atr14 / entry) >= 0.00035
         val exhaust = MarketGuards.checkOverextension(candlesM15, entry, direction, atr14)
@@ -122,7 +120,7 @@ object SpectraQuantEngine {
         val stopLoss = if (direction == ApexDirection.SELL) entry + slDist else entry - slDist
         val tp1Price = if (direction == ApexDirection.SELL) entry - slDist * 1.75 else entry + slDist * 1.75
         val tp2Price = if (direction == ApexDirection.SELL) entry - slDist * 2.85 else entry + slDist * 2.85
-        val netRr = max(0.0, (slDist * 1.75 - spread) / max(slDist + spread, 0.1))
+        val netRr = max(0.0, (slDist * 1.75 - totalCostPerOz) / max(slDist + totalCostPerOz, 0.1))
 
         val summary = when {
             exhaust.isOverextended -> exhaust.reason ?: "SPECTRA-Z menahan entry — tunggu retest."

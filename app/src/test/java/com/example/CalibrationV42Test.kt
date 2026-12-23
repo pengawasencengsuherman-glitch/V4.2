@@ -58,12 +58,14 @@ class CalibrationV42Test {
     }
 
     @Test
-    fun simpleActionVerdict_usesSixEngineLabelsConsistently() {
-        assertTrue(SimpleActionVerdict.HEXA_BUY.headline.contains("6/6"))
-        assertTrue(SimpleActionVerdict.PENTA_BUY.headline.contains("5/6"))
-        assertTrue(SimpleActionVerdict.PENTA_SELL.badge.contains("5/6"))
-        assertTrue(SimpleActionVerdict.QUAD_BUY.headline.contains("4/6"))
-        assertTrue(SimpleActionVerdict.QUAD_SELL.badge.contains("4/6"))
+    fun simpleActionVerdict_usesSevenEngineLabelsConsistently() {
+        assertTrue(SimpleActionVerdict.HEPTA_BUY.headline.contains("7/7"))
+        assertTrue(SimpleActionVerdict.HEPTA_SELL.badge.contains("7/7"))
+        assertTrue(SimpleActionVerdict.HEXA_BUY.headline.contains("6/7"))
+        assertTrue(SimpleActionVerdict.PENTA_BUY.headline.contains("5/7"))
+        assertTrue(SimpleActionVerdict.PENTA_SELL.badge.contains("5/7"))
+        assertTrue(SimpleActionVerdict.QUAD_BUY.headline.contains("4/7"))
+        assertTrue(SimpleActionVerdict.QUAD_SELL.badge.contains("4/7"))
     }
 
     @Test

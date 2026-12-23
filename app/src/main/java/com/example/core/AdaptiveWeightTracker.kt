@@ -33,11 +33,11 @@ data class EnginePerfStat(
 }
 
 /**
- * Online lightweight adaptive weighting across all 6 orthogonal engines.
+ * Online lightweight adaptive weighting across all 7 orthogonal engines.
  * Zero external servers, zero heavy ML libraries — pure Bayesian/multiplicative feedback.
  */
 object AdaptiveWeightTracker {
-    val ENGINE_IDS = listOf("ZF", "APEX", "STRAT", "PULSE", "MACRO", "SPECTRA")
+    val ENGINE_IDS = listOf("ZF", "APEX", "STRAT", "PULSE", "MACRO", "SPECTRA", "VORTEX")
 
     fun emptyMap(): Map<String, EnginePerfStat> = ENGINE_IDS.associateWith { EnginePerfStat() }
 
@@ -75,6 +75,7 @@ object AdaptiveWeightTracker {
                 "PULSE" -> "PLS"
                 "MACRO" -> "MAC"
                 "SPECTRA" -> "SPC"
+                "VORTEX" -> "VTX"
                 else -> "ZF"
             }
             val m = (stats[id] ?: EnginePerfStat()).weightMultiplier()

@@ -148,7 +148,7 @@ class V40UpgradeTest {
         )
         assertNotNull(outcome)
         assertEquals(SignalStatus.TIME_STOP, outcome?.newStatus)
-        assertEquals(0.4, outcome?.realizedR ?: 0.0, 0.01)
+        assertEquals(0.375, outcome?.realizedR ?: 0.0, 0.01)
     }
 
     @Test

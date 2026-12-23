@@ -48,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +61,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.core.AuditLogItem
+import com.example.core.CsvSanitizer
 import com.example.core.EngineConfig
 import com.example.core.EngineSnapshot
 import com.example.core.MarketSessionClock
@@ -106,6 +111,7 @@ fun ControlScreen(
     onResetAdaptiveAndShadow: () -> Unit,
     onExportBackupJson: ((String) -> Unit) -> Unit,
     onImportBackupJson: (String, (Result<Int>) -> Unit) -> Unit,
+    onExportAllCsv: ((List<TradingSignal>) -> Unit) -> Unit = { cb -> cb(signals) },
     onOpenBlueprint: () -> Unit
 ) {
     val exportContext = LocalContext.current
@@ -195,8 +201,8 @@ fun ControlScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingToggleRow(
-                    title = "Notifikasi Khusus Konfluensi ${config.minConfluenceAlerts}/6 – 6/6",
-                    subtitle = "Pola getar khusus saat minimal ${config.minConfluenceAlerts} dari 6 mesin (ZF-Core, APEX-Q, STRAT-X, PULSE-V, MACRO-X, SPECTRA-Z) searah.",
+                    title = "Notifikasi Khusus Konfluensi ${config.minConfluenceAlerts}/7 – 7/7",
+                    subtitle = "Pola getar khusus saat minimal ${config.minConfluenceAlerts} dari 7 mesin (ZF-Core, APEX-Q, STRAT-X, PULSE-V, MACRO-X, SPECTRA-Z, VORTEX-M) searah.",
                     checked = config.notifyOnConfluence,
                     testTag = "confluence_notif_toggle_switch",
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(notifyOnConfluence = enabled) } }
@@ -204,23 +210,23 @@ fun ControlScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingToggleRow(
                     title = "Suara Sinyal Searah (BUY / SELL)",
-                    subtitle = "Pengumuman suara otomatis saat ${config.minConfluenceAlerts}/6 s/d 6/6 mesin valid searah (offline, tanpa API key).",
+                    subtitle = "Pengumuman suara otomatis saat ${config.minConfluenceAlerts}/7 s/d 7/7 mesin valid searah (offline, tanpa API key).",
                     checked = config.voiceAlertOnConfluence,
                     testTag = "voice_alert_toggle_switch",
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(voiceAlertOnConfluence = enabled) } }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Minimal Mesin Searah untuk Alert (aktif: ${config.minConfluenceAlerts}/6)",
+                    text = "Minimal Mesin Searah untuk Alert (aktif: ${config.minConfluenceAlerts}/7)",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkTertiary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf(2, 3, 4, 5, 6).forEach { minReq ->
-                        val selected = config.minConfluenceAlerts.coerceIn(2, 6) == minReq
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(2, 3, 4, 5, 6, 7).forEach { minReq ->
+                        val selected = config.minConfluenceAlerts.coerceIn(2, 7) == minReq
                         BrokerChip(
-                            label = if (minReq == 3) "$minReq/6★" else "$minReq/6",
+                            label = if (minReq == 3) "$minReq/7★" else "$minReq/7",
                             selected = selected,
                             modifier = Modifier
                                 .weight(1f)
@@ -618,15 +624,17 @@ fun ControlScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = {
-                        val csv = buildCsvExport(signals, auditLogs)
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/csv"
-                            putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.2 - Export Sinyal & Audit Log")
-                            putExtra(Intent.EXTRA_TEXT, csv)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        runCatching {
-                            exportContext.startActivity(Intent.createChooser(sendIntent, "Ekspor CSV Zuhri XAU V4.2"))
+                        onExportAllCsv { allSignals ->
+                            val csv = buildCsvExport(allSignals, auditLogs)
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/csv"
+                                putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.2 - Export Sinyal & Audit Log")
+                                putExtra(Intent.EXTRA_TEXT, csv)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching {
+                                exportContext.startActivity(Intent.createChooser(sendIntent, "Ekspor CSV Zuhri XAU V4.2"))
+                            }
                         }
                     },
                     border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),
@@ -647,7 +655,7 @@ fun ControlScreen(
                         } else {
                             confirmResetAdaptive = false
                             onResetAdaptiveAndShadow()
-                            backupFeedback = "Bobot adaptif 6 mesin & statistik Shadow Live direset." to true
+                            backupFeedback = "Bobot adaptif 7 mesin & statistik Shadow Live direset." to true
                         }
                     },
                     border = BorderStroke(1.dp, if (confirmResetAdaptive) CrimsonSell else AmberGate.copy(alpha = 0.65f)),
@@ -851,10 +859,21 @@ private fun DrawdownRow(
 @Composable
 private fun BatteryOptimizationRow() {
     val context = LocalContext.current
-    val isIgnoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    fun readIgnoring(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         pm?.isIgnoringBatteryOptimizations(context.packageName) == true
     } else true
+    var isIgnoring by remember { mutableStateOf(readIgnoring()) }
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isIgnoring = readIgnoring()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
 
     Surface(
         modifier = Modifier
@@ -927,13 +946,6 @@ private fun BatteryOptimizationRow() {
     }
 }
 
-private fun csvEscape(raw: String): String {
-    val clean = raw.replace("\r", " ").replace("\n", " ")
-    return if (clean.contains(',') || clean.contains('"')) {
-        "\"${clean.replace("\"", "\"\"")}\""
-    } else clean
-}
-
 private fun buildCsvExport(signals: List<TradingSignal>, auditLogs: List<AuditLogItem>): String {
     val sb = StringBuilder()
     sb.appendLine("SECTION,TIMESTAMP_WIB,KEY_OR_LEVEL,PLAYBOOK_OR_TITLE,DIRECTION,ENTRY,SL,TP1,TP2,NET_RR,STATUS,REALIZED_R_OR_DETAIL")
@@ -941,9 +953,9 @@ private fun buildCsvExport(signals: List<TradingSignal>, auditLogs: List<AuditLo
         sb.appendLine(
             listOf(
                 "SIGNAL",
-                csvEscape(MarketSessionClock.formatWibShortDateTime(s.timestampMs)),
-                csvEscape(s.idempotencyKey),
-                csvEscape(s.playbook.code),
+                CsvSanitizer.escape(MarketSessionClock.formatWibShortDateTime(s.timestampMs)),
+                CsvSanitizer.escape(s.idempotencyKey),
+                CsvSanitizer.escape(s.playbook.code),
                 s.direction.label,
                 String.format(Locale.US, "%.2f", s.entryPrice),
                 String.format(Locale.US, "%.2f", s.stopLoss),
@@ -959,11 +971,11 @@ private fun buildCsvExport(signals: List<TradingSignal>, auditLogs: List<AuditLo
         sb.appendLine(
             listOf(
                 "AUDIT",
-                csvEscape(MarketSessionClock.formatWibShortDateTime(log.timestampMs)),
-                csvEscape(log.level),
-                csvEscape(log.title),
+                CsvSanitizer.escape(MarketSessionClock.formatWibShortDateTime(log.timestampMs)),
+                CsvSanitizer.escape(log.level),
+                CsvSanitizer.escape(log.title),
                 "", "", "", "", "", "", "",
-                csvEscape(log.detail)
+                CsvSanitizer.escape(log.detail)
             ).joinToString(",")
         )
     }

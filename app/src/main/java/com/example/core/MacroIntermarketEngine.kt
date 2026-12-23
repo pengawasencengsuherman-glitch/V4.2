@@ -73,7 +73,7 @@ object MacroIntermarketEngine {
             }
 
             val finalVote = when {
-                slopeVote != 0 && dayVote != 0 && slopeVote == dayVote -> slopeVote
+                slopeVote != 0 && dayVote != 0 && slopeVote != dayVote -> 0
                 slopeVote != 0 -> slopeVote
                 else -> dayVote
             }

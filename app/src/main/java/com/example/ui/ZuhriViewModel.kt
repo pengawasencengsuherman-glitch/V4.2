@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -113,7 +114,16 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
                 delay(1000L)
             }
         }
-        runMonteCarlo(winRatePct = 52.0, avgRewardR = 1.65, riskPct = 1.0, costDragR = 0.08, iterations = 1000)
+        viewModelScope.launch {
+            val savedCfg = runCatching { repo.configFlow.first() }.getOrDefault(EngineConfig())
+            runMonteCarlo(
+                winRatePct = savedCfg.oosBenchmarkWrPct.coerceIn(20.0, 90.0),
+                avgRewardR = 1.65,
+                riskPct = savedCfg.baseRiskPct.coerceIn(0.1, 3.0),
+                costDragR = 0.08,
+                iterations = 1000
+            )
+        }
     }
 
     fun selectTab(tab: NavTab) {
@@ -148,11 +158,14 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startServiceIfConfigured() {
-        if (config.value.serviceEnabled) {
-            try {
-                ZuhriSignalService.start(app)
-            } catch (_: Exception) {
-                repo.startEngineLoop()
+        viewModelScope.launch {
+            val enabled = runCatching { repo.configFlow.first().serviceEnabled }.getOrDefault(false)
+            if (enabled) {
+                try {
+                    ZuhriSignalService.start(app)
+                } catch (_: Exception) {
+                    repo.startEngineLoop()
+                }
             }
         }
     }
@@ -212,6 +225,15 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
                 repo.importBackupJson(rawJson)
             }
             onDone(result)
+        }
+    }
+
+    fun getAllSignalsForCsv(onReady: (List<TradingSignal>) -> Unit) {
+        viewModelScope.launch {
+            val all = withContext(Dispatchers.IO) {
+                runCatching { repo.getAllSignalsOnce() }.getOrDefault(signals.value)
+            }
+            onReady(all)
         }
     }
 
@@ -294,16 +316,24 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
                 val sourceH1 = if (app.repository.warmupH1Cache.size > snap.candlesH1.size) {
                     app.repository.warmupH1Cache
                 } else snap.candlesH1
-                val calM15 = BasisCalibrator.alignToSpot(sourceM15, snap.quote).candles
+                val calResM15 = BasisCalibrator.alignToSpot(sourceM15, snap.quote)
+                val calM15 = calResM15.candles
                 val calH1 = BasisCalibrator.alignToSpot(sourceH1, snap.quote).candles
                 val effectiveSpread = (snap.quote?.spreadPrice ?: 0.25) + cfg.brokerSpreadOffsetUsd.coerceAtLeast(0.0)
-                BacktestEngine.run(
+                val rawReport = BacktestEngine.run(
                     candlesM15 = calM15,
                     candlesH1 = calH1,
                     spreadUsd = effectiveSpread,
                     slippageUsd = cfg.slippageBufferUsd,
                     commissionPerOzUsd = cfg.commissionRtPerLot / cfg.contractSizeOz.coerceAtLeast(1.0)
                 )
+                if (calResM15.wasSkippedAnomaly) {
+                    rawReport.copy(
+                        note = "PERINGATAN: Basis anomali dilewati (selisih raw ${String.format(java.util.Locale.US, "%+.0f", calResM15.rawOffsetUsd)} USD). ${rawReport.note}"
+                    )
+                } else {
+                    rawReport
+                }
             }
             _backtestReport.value = report
             _isRunningBacktest.value = false

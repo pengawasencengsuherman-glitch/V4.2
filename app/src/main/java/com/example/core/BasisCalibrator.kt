@@ -4,12 +4,14 @@ import androidx.compose.runtime.Immutable
 import kotlin.math.abs
 
 enum class SimpleActionVerdict(val headline: String, val badge: String) {
-    HEXA_BUY("BUY MUTLAK (6/6)", "6/6 SEPAKAT"),
-    HEXA_SELL("SELL MUTLAK (6/6)", "6/6 SEPAKAT"),
-    PENTA_BUY("BUY MUTLAK (5/6)", "5/6 SEPAKAT"),
-    PENTA_SELL("SELL MUTLAK (5/6)", "5/6 SEPAKAT"),
-    QUAD_BUY("BUY SEMPURNA (4/6)", "4/6 SEPAKAT"),
-    QUAD_SELL("SELL SEMPURNA (4/6)", "4/6 SEPAKAT"),
+    HEPTA_BUY("BUY ABSOLUT (7/7)", "7/7 SEPAKAT"),
+    HEPTA_SELL("SELL ABSOLUT (7/7)", "7/7 SEPAKAT"),
+    HEXA_BUY("BUY MUTLAK (6/7)", "6/7 SEPAKAT"),
+    HEXA_SELL("SELL MUTLAK (6/7)", "6/7 SEPAKAT"),
+    PENTA_BUY("BUY MUTLAK (5/7)", "5/7 SEPAKAT"),
+    PENTA_SELL("SELL MUTLAK (5/7)", "5/7 SEPAKAT"),
+    QUAD_BUY("BUY SEMPURNA (4/7)", "4/7 SEPAKAT"),
+    QUAD_SELL("SELL SEMPURNA (4/7)", "4/7 SEPAKAT"),
     TRIPLE_BUY("BUY SUPER KUAT (3+)", "3 MESIN SEPAKAT"),
     TRIPLE_SELL("SELL SUPER KUAT (3+)", "3 MESIN SEPAKAT"),
     STRONG_BUY("BUY KUAT (2+)", "2 MESIN SEARAH"),
@@ -23,14 +25,14 @@ enum class SimpleActionVerdict(val headline: String, val badge: String) {
 @Immutable
 data class SimpleSignalCardState(
     val verdict: SimpleActionVerdict = SimpleActionVerdict.WAIT,
-    val oneLineReason: String = "Menunggu data live dan konfirmasi 6 mesin independen.",
+    val oneLineReason: String = "Menunggu data live dan konfirmasi 7 mesin independen.",
     val entryPrice: Double? = null,
     val stopLoss: Double? = null,
     val takeProfit: Double? = null,
     val safeLots: Double? = null,
     val netRr: Double? = null,
     val zoneText: String? = null,
-    val checklistSummary: String = "ZF:— · APX:— · STR:— · PLS:— · MAC:— · SPC:—"
+    val checklistSummary: String = "ZF:— · APX:— · STR:— · PLS:— · MAC:— · SPC:— · VTX:—"
 )
 
 /**
@@ -93,6 +95,7 @@ object BasisCalibrator {
         val pulse = snapshot.pulseSignal
         val macro = snapshot.macroSignal
         val spectra = snapshot.spectraSignal
+        val vortex = snapshot.vortexSignal
         val conf = snapshot.confluence
 
         val zfSummary = main?.let { "ZF:${it.direction.label}" }
@@ -112,7 +115,10 @@ object BasisCalibrator {
         val spectraSummary = spectra?.let {
             if (it.isActionable) "SPC:${it.direction.label}" else "SPC:${it.convictionPct}%"
         } ?: "SPC:—"
-        val checkLine = "$zfSummary · $apexSummary · $stratSummary · $pulseSummary · $macroSummary · $spectraSummary"
+        val vortexSummary = vortex?.let {
+            if (it.isActionable) "VTX:${it.direction.label}" else "VTX:${it.convictionPct}%"
+        } ?: "VTX:—"
+        val checkLine = "$zfSummary · $apexSummary · $stratSummary · $pulseSummary · $macroSummary · $spectraSummary · $vortexSummary"
 
         if (!snapshot.globalSafety.isSafeForConfluenceAlert && main == null) {
             return SimpleSignalCardState(
@@ -127,25 +133,40 @@ object BasisCalibrator {
             ?: strat?.takeIf { it.isActionable }?.entryPrice
             ?: pulse?.takeIf { it.isActionable }?.entryPrice
             ?: spectra?.takeIf { it.isActionable }?.entryPrice
+            ?: vortex?.takeIf { it.isActionable }?.entryPrice
         val refSl = main?.stopLoss
             ?: apex?.takeIf { it.isActionable }?.stopLoss
             ?: strat?.takeIf { it.isActionable }?.stopLoss
             ?: pulse?.takeIf { it.isActionable }?.stopLoss
             ?: spectra?.takeIf { it.isActionable }?.stopLoss
+            ?: vortex?.takeIf { it.isActionable }?.stopLoss
         val refTp = main?.tp1Price
             ?: apex?.takeIf { it.isActionable }?.tp1Price
             ?: strat?.takeIf { it.isActionable }?.tp1Price
             ?: pulse?.takeIf { it.isActionable }?.tp1Price
             ?: spectra?.takeIf { it.isActionable }?.tp1Price
+            ?: vortex?.takeIf { it.isActionable }?.tp1Price
         val refRr = main?.netRr
             ?: apex?.takeIf { it.isActionable }?.netRr
             ?: strat?.takeIf { it.isActionable }?.netRr
             ?: pulse?.takeIf { it.isActionable }?.netRr
             ?: spectra?.takeIf { it.isActionable }?.netRr
+            ?: vortex?.takeIf { it.isActionable }?.netRr
         val refLots = main?.suggestedLots?.takeIf { it > 0.0 }
         val zoneTxt = snapshot.pullbackZone?.label
 
         return when {
+            conf.isHeptaConfluence && conf.direction != null -> SimpleSignalCardState(
+                verdict = if (conf.direction == SignalDirection.BUY) SimpleActionVerdict.HEPTA_BUY else SimpleActionVerdict.HEPTA_SELL,
+                oneLineReason = conf.summary,
+                entryPrice = refEntry,
+                stopLoss = refSl,
+                takeProfit = refTp,
+                safeLots = refLots,
+                netRr = refRr,
+                zoneText = zoneTxt,
+                checklistSummary = checkLine
+            )
             conf.isHexaConfluence && conf.direction != null -> SimpleSignalCardState(
                 verdict = if (conf.direction == SignalDirection.BUY) SimpleActionVerdict.HEXA_BUY else SimpleActionVerdict.HEXA_SELL,
                 oneLineReason = conf.summary,
@@ -233,7 +254,8 @@ object BasisCalibrator {
                     apex != null && apex.isActionable -> "APEX-Q condong ${apex.direction.label} (${apex.convictionPct}%)"
                     strat != null && strat.isActionable -> "STRAT-X condong ${strat.direction.label} (${strat.convictionPct}%)"
                     pulse != null && pulse.isActionable -> "PULSE-V condong ${pulse.direction.label} (${pulse.convictionPct}%)"
-                    else -> "SPECTRA-Z condong ${spectra?.direction?.label ?: ""} (${spectra?.convictionPct ?: 0}%)"
+                    spectra != null && spectra.isActionable -> "SPECTRA-Z condong ${spectra.direction.label} (${spectra.convictionPct}%)"
+                    else -> "VORTEX-M condong ${vortex?.direction?.label ?: ""} (${vortex?.convictionPct ?: 0}%)"
                 }
                 SimpleSignalCardState(
                     verdict = SimpleActionVerdict.WAIT,

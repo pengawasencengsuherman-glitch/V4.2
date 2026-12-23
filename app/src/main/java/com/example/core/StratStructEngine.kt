@@ -52,7 +52,8 @@ object StratStructEngine {
         nowMs: Long,
         quote: LiveQuote?,
         candlesM15: List<Candle>,
-        candlesH1: List<Candle>
+        candlesH1: List<Candle>,
+        extraCostPerOzUsd: Double = 0.0
     ): StratStructSignal? {
         if (candlesM15.size < 35) return null
 
@@ -60,6 +61,8 @@ object StratStructEngine {
         val closes = candlesM15.map { it.close }
         val entry = quote?.mid ?: lastBar.close
         val spread = quote?.spreadPrice ?: 0.25
+        val totalCostPerOz = spread + extraCostPerOzUsd.coerceAtLeast(0.0)
+        val atr14 = max(simpleTrueRangeAvg(candlesM15, 14), 1.5)
 
         // Pillar 1: Fractal Swing Market Structure (M15, left=2, right=2)
         val (swingVote, swingReadout, swingState) = computeSwingStructure(candlesM15, entry)
@@ -67,8 +70,8 @@ object StratStructEngine {
         // Pillar 2: Ichimoku Tenkan(9) / Kijun(26) & Equilibrium Cloud Proxy
         val (ichVote, ichReadout, ichState) = computeIchimoku(candlesM15, entry)
 
-        // Pillar 3: MACD(12, 26, 9) Histogram Direction & Acceleration
-        val (macdVote, macdReadout, macdHist) = computeMacd(closes)
+        // Pillar 3: MACD(12, 26, 9) Histogram Direction & Acceleration (ATR-scaled deadband)
+        val (macdVote, macdReadout, macdHist) = computeMacd(closes, atr14)
 
         // Pillar 4: Stochastic %K(14,3) / %D(3) Healthy Momentum Zone
         val (stochVote, stochReadout, kVal, dVal) = computeStochastic(candlesM15)
@@ -98,7 +101,6 @@ object StratStructEngine {
         }
 
         // Independent volatility sizing & dead-market filter
-        val atr14 = max(simpleTrueRangeAvg(candlesM15, 14), 1.5)
         val isMarketAlive = entry <= 0.0 || (atr14 / entry) >= 0.0004
         val exhaust = MarketGuards.checkOverextension(candlesM15, entry, direction, atr14)
         val isActionable = direction != ApexDirection.NEUTRAL &&
@@ -111,7 +113,7 @@ object StratStructEngine {
         val stopLoss = if (direction == ApexDirection.SELL) entry + slDist else entry - slDist
         val tp1Price = if (direction == ApexDirection.SELL) entry - slDist * 1.75 else entry + slDist * 1.75
         val tp2Price = if (direction == ApexDirection.SELL) entry - slDist * 2.8 else entry + slDist * 2.8
-        val netRr = max(0.0, (slDist * 1.75 - spread) / max(slDist + spread, 0.1))
+        val netRr = max(0.0, (slDist * 1.75 - totalCostPerOz) / max(slDist + totalCostPerOz, 0.1))
 
         val summary = when {
             exhaust.isOverextended -> exhaust.reason ?: "STRAT-X menahan entry — tunggu pullback."
@@ -233,7 +235,7 @@ object StratStructEngine {
         return out
     }
 
-    private fun computeMacd(closes: List<Double>): Triple<Int, String, Double> {
+    private fun computeMacd(closes: List<Double>, atr14: Double): Triple<Int, String, Double> {
         if (closes.size < 30) return Triple(0, "Data kurang", 0.0)
         val ema12 = emaSeries(closes, 12)
         val ema26 = emaSeries(closes, 26)
@@ -241,11 +243,12 @@ object StratStructEngine {
         val signalLine = emaSeries(macdLine, 9)
         val histNow = macdLine.last() - signalLine.last()
         val histPrev = macdLine[macdLine.size - 2] - signalLine[signalLine.size - 2]
+        val deadband = max(atr14 * 0.025, 0.08)
         val vote = when {
             histNow > 0 && histNow >= histPrev -> 1
             histNow < 0 && histNow <= histPrev -> -1
-            histNow > 0.08 -> 1
-            histNow < -0.08 -> -1
+            histNow > deadband -> 1
+            histNow < -deadband -> -1
             else -> 0
         }
         val arrow = if (histNow >= histPrev) "↑" else "↓"
@@ -274,11 +277,11 @@ object StratStructEngine {
         val kNow = smoothK.last()
         val dNow = smoothK.takeLast(3).average()
         val vote = when {
-            kNow > dNow && kNow in 20.0..88.0 -> 1
-            kNow < dNow && kNow in 12.0..80.0 -> -1
-            kNow >= 55.0 && kNow > dNow -> 1
-            kNow <= 45.0 && kNow < dNow -> -1
-            else -> 0
+            kNow > dNow && kNow in 20.0..80.0 -> 1
+            kNow < dNow && kNow in 20.0..80.0 -> -1
+            kNow < 20.0 && kNow > dNow -> 1   // reversal up out of oversold
+            kNow > 80.0 && kNow < dNow -> -1  // reversal down out of overbought
+            else -> 0                         // avoid chasing >80 bullish or <20 bearish
         }
         return StochResult(vote, String.format(Locale.US, "K:%.0f D:%.0f", kNow, dNow), kNow, dNow)
     }

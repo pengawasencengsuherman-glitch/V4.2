@@ -70,7 +70,8 @@ object ApexQuantEngine {
         nowMs: Long,
         quote: LiveQuote?,
         candlesM15: List<Candle>,
-        candlesH1: List<Candle>
+        candlesH1: List<Candle>,
+        extraCostPerOzUsd: Double = 0.0
     ): ApexQuantSignal? {
         if (candlesM15.size < 25) return null
 
@@ -78,6 +79,7 @@ object ApexQuantEngine {
         val closesM15 = candlesM15.map { it.close }
         val entry = quote?.mid ?: lastBar.close
         val spread = quote?.spreadPrice ?: 0.25
+        val totalCostPerOz = spread + extraCostPerOzUsd.coerceAtLeast(0.0)
 
         // Pillar 1: Supertrend(10, 2.8) M15 + H1
         val stM15 = computeSupertrend(candlesM15, SUPERTREND_ATR_PERIOD, SUPERTREND_MULT)
@@ -214,7 +216,7 @@ object ApexQuantEngine {
             ApexDirection.SELL -> Triple(entry + slDist, entry - slDist * 1.80, entry - slDist * 3.00)
             ApexDirection.NEUTRAL -> Triple(entry - slDist, entry + slDist * 1.80, entry + slDist * 3.00)
         }
-        val netRr = max(0.0, (abs(tp1 - entry) - spread) / max(abs(entry - sl) + spread, 0.1))
+        val netRr = max(0.0, (abs(tp1 - entry) - totalCostPerOz) / max(abs(entry - sl) + totalCostPerOz, 0.1))
 
         val summary = when {
             !isMarketAlive -> "Volatilitas terlalu sepi — APEX-Q menahan sinyal agar terhindar dari noise."

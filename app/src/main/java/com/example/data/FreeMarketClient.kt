@@ -332,21 +332,30 @@ class FreeMarketClient {
             }
 
             // Failover: Binance PAXGUSDT klines
-            try {
-                val url = "https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${timeframe.binanceInterval}&limit=160"
-                val (body, _, _) = executeGet(url)
-                val candles = parseBinanceKlines(body)
-                if (candles.size >= 10) {
-                    return@withContext candles to FeedSource.BINANCE_PAXG
+            if (shouldTry("PAXG_KLINES", System.currentTimeMillis())) {
+                try {
+                    val url = "https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${timeframe.binanceInterval}&limit=160"
+                    val (body, latency, _) = executeGet(url)
+                    val candles = parseBinanceKlines(body)
+                    if (candles.size >= 10) {
+                        failureCountMap["PAXG_KLINES"] = 0
+                        backoffUntilMap["PAXG_KLINES"] = 0L
+                        markSuccess("PAXG_BBO", latency, isActive = true)
+                        return@withContext candles to FeedSource.BINANCE_PAXG
+                    }
+                } catch (_: Exception) {
+                    val fails = (failureCountMap["PAXG_KLINES"] ?: 0) + 1
+                    failureCountMap["PAXG_KLINES"] = fails
+                    val backoffSec = (2L shl minOf(fails, 5)).coerceAtMost(60L)
+                    backoffUntilMap["PAXG_KLINES"] = System.currentTimeMillis() + backoffSec * 1000L
                 }
-            } catch (_: Exception) {
-                // Keep quiet; outer caller uses cached candles
             }
             null
         }
 
     /** Fetches 60 days of 15m GC=F candles to bootstrap Active Memory S_raw history & backtests cleanly. */
     suspend fun fetchWarmupHistory(): List<Candle> = withContext(Dispatchers.IO) {
+        if (!shouldTry("YAHOO_GCF", System.currentTimeMillis())) return@withContext emptyList()
         val hosts = listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")
         for (host in hosts) {
             try {
@@ -357,8 +366,10 @@ class FreeMarketClient {
                     markSuccess("YAHOO_GCF", latency, isActive = true)
                     return@withContext candles
                 }
-            } catch (_: Exception) {
-                // try secondary Yahoo host
+            } catch (e: Exception) {
+                if (host == hosts.last()) {
+                    markFailure("YAHOO_GCF", e.message ?: "Yahoo M15 warmup error")
+                }
             }
         }
         emptyList()
@@ -366,6 +377,7 @@ class FreeMarketClient {
 
     /** Fetches 60 days of 1h GC=F candles so historical M15 backtests have complete H1 trend context. */
     suspend fun fetchWarmupH1History(): List<Candle> = withContext(Dispatchers.IO) {
+        if (!shouldTry("YAHOO_GCF", System.currentTimeMillis())) return@withContext emptyList()
         val hosts = listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")
         for (host in hosts) {
             try {
@@ -376,8 +388,10 @@ class FreeMarketClient {
                     markSuccess("YAHOO_GCF", latency, isActive = true)
                     return@withContext candles
                 }
-            } catch (_: Exception) {
-                // try secondary Yahoo host
+            } catch (e: Exception) {
+                if (host == hosts.last()) {
+                    markFailure("YAHOO_GCF", e.message ?: "Yahoo H1 warmup error")
+                }
             }
         }
         emptyList()
@@ -444,7 +458,11 @@ class FreeMarketClient {
                 val obj = arr.getJSONObject(i)
                 val country = obj.optString("country", "")
                 val impact = obj.optString("impact", "")
-                if (!country.equals("USD", ignoreCase = true) && !impact.equals("High", ignoreCase = true)) {
+                val isUsdRelevant = country.equals("USD", ignoreCase = true) &&
+                    (impact.equals("High", ignoreCase = true) || impact.equals("Medium", ignoreCase = true))
+                val isMajorHighImpact = impact.equals("High", ignoreCase = true) &&
+                    country.uppercase(Locale.US) in setOf("EUR", "GBP", "JPY", "CNY")
+                if (!isUsdRelevant && !isMajorHighImpact) {
                     continue
                 }
                 val dateRaw = obj.optString("date", "")

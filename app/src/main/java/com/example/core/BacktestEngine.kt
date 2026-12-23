@@ -76,7 +76,8 @@ object BacktestEngine {
         val stratStats = TradeAccumulator("STRAT-X V1")
         val pulseStats = TradeAccumulator("PULSE-V V1")
         val spectraStats = TradeAccumulator("SPECTRA-Z V1")
-        val consStats = TradeAccumulator("Konsensus ≥2/3")
+        val vortexStats = TradeAccumulator("VORTEX-M V1")
+        val consStats = TradeAccumulator("Konsensus ≥2/5")
 
         val sortedH1 = candlesH1.sortedBy { it.timestampMs }.distinctBy { it.timestampMs }
         var h1EndIdx = 0
@@ -103,46 +104,61 @@ object BacktestEngine {
             val futureBars = sortedM15.subList(i + 1, min(sortedM15.size, i + 1 + maxBarsToHold))
             if (futureBars.size < 3) break
 
+            val extraCostPerOz = slippageUsd + commissionPerOzUsd
+            val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = bar.timestampMs }
+            val utcHour = utcCal.get(Calendar.HOUR_OF_DAY)
+            val isRolloverWindow = utcHour in 21..22
+            val barSpreadUsd = if (isRolloverWindow) spreadUsd * 1.8 else spreadUsd
+            val barTotalCostUsd = max(0.10, barSpreadUsd + extraCostPerOz)
+
             val quote = LiveQuote(
-                bid = bar.close - spreadUsd / 2.0,
-                ask = bar.close + spreadUsd / 2.0,
+                bid = bar.close - barSpreadUsd / 2.0,
+                ask = bar.close + barSpreadUsd / 2.0,
                 mid = bar.close,
-                spreadPrice = spreadUsd,
+                spreadPrice = barSpreadUsd,
                 quoteTimestampMs = bar.timestampMs,
                 receivedAtMs = bar.timestampMs,
                 source = FeedSource.CACHE
             )
 
-            val apex = ApexQuantEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice)
-            val strat = StratStructEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice)
-            val pulse = PulseVolEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice)
-            val spectra = SpectraQuantEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice)
+            val apex = ApexQuantEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice, extraCostPerOz)
+            val strat = StratStructEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice, extraCostPerOz)
+            val pulse = PulseVolEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice, extraCostPerOz)
+            val spectra = SpectraQuantEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice, extraCostPerOzUsd = extraCostPerOz)
+            val vortex = VortexMicroEngine.evaluate(bar.timestampMs, quote, m15Slice, extraCostPerOz)
 
             if (apex != null && apex.isActionable && i > apexStats.busyUntilIdx) {
-                val r = simulateTrade(apex.direction, apex.entryPrice, apex.stopLoss, apex.tp1Price, totalCostUsd, futureBars, false)
-                val rBe = simulateTrade(apex.direction, apex.entryPrice, apex.stopLoss, apex.tp1Price, totalCostUsd, futureBars, true)
+                val r = simulateTrade(apex.direction, apex.entryPrice, apex.stopLoss, apex.tp1Price, barTotalCostUsd, futureBars, false)
+                val rBe = simulateTrade(apex.direction, apex.entryPrice, apex.stopLoss, apex.tp1Price, barTotalCostUsd, futureBars, true)
                 apexStats.record(r.first, rBe.first, i + r.second)
                 avgCostDragSum += r.third
                 avgCostDragCount++
             }
             if (strat != null && strat.isActionable && i > stratStats.busyUntilIdx) {
-                val r = simulateTrade(strat.direction, strat.entryPrice, strat.stopLoss, strat.tp1Price, totalCostUsd, futureBars, false)
-                val rBe = simulateTrade(strat.direction, strat.entryPrice, strat.stopLoss, strat.tp1Price, totalCostUsd, futureBars, true)
+                val r = simulateTrade(strat.direction, strat.entryPrice, strat.stopLoss, strat.tp1Price, barTotalCostUsd, futureBars, false)
+                val rBe = simulateTrade(strat.direction, strat.entryPrice, strat.stopLoss, strat.tp1Price, barTotalCostUsd, futureBars, true)
                 stratStats.record(r.first, rBe.first, i + r.second)
                 avgCostDragSum += r.third
                 avgCostDragCount++
             }
             if (pulse != null && pulse.isActionable && i > pulseStats.busyUntilIdx) {
-                val r = simulateTrade(pulse.direction, pulse.entryPrice, pulse.stopLoss, pulse.tp1Price, totalCostUsd, futureBars, false)
-                val rBe = simulateTrade(pulse.direction, pulse.entryPrice, pulse.stopLoss, pulse.tp1Price, totalCostUsd, futureBars, true)
+                val r = simulateTrade(pulse.direction, pulse.entryPrice, pulse.stopLoss, pulse.tp1Price, barTotalCostUsd, futureBars, false)
+                val rBe = simulateTrade(pulse.direction, pulse.entryPrice, pulse.stopLoss, pulse.tp1Price, barTotalCostUsd, futureBars, true)
                 pulseStats.record(r.first, rBe.first, i + r.second)
                 avgCostDragSum += r.third
                 avgCostDragCount++
             }
             if (spectra != null && spectra.isActionable && i > spectraStats.busyUntilIdx) {
-                val r = simulateTrade(spectra.direction, spectra.entryPrice, spectra.stopLoss, spectra.tp1Price, totalCostUsd, futureBars, false)
-                val rBe = simulateTrade(spectra.direction, spectra.entryPrice, spectra.stopLoss, spectra.tp1Price, totalCostUsd, futureBars, true)
+                val r = simulateTrade(spectra.direction, spectra.entryPrice, spectra.stopLoss, spectra.tp1Price, barTotalCostUsd, futureBars, false)
+                val rBe = simulateTrade(spectra.direction, spectra.entryPrice, spectra.stopLoss, spectra.tp1Price, barTotalCostUsd, futureBars, true)
                 spectraStats.record(r.first, rBe.first, i + r.second)
+                avgCostDragSum += r.third
+                avgCostDragCount++
+            }
+            if (vortex != null && vortex.isActionable && i > vortexStats.busyUntilIdx) {
+                val r = simulateTrade(vortex.direction, vortex.entryPrice, vortex.stopLoss, vortex.tp1Price, barTotalCostUsd, futureBars, false)
+                val rBe = simulateTrade(vortex.direction, vortex.entryPrice, vortex.stopLoss, vortex.tp1Price, barTotalCostUsd, futureBars, true)
+                vortexStats.record(r.first, rBe.first, i + r.second)
                 avgCostDragSum += r.third
                 avgCostDragCount++
             }
@@ -151,7 +167,9 @@ object BacktestEngine {
                 val activeDirs = listOfNotNull(
                     apex?.takeIf { it.isActionable }?.direction,
                     strat?.takeIf { it.isActionable }?.direction,
-                    pulse?.takeIf { it.isActionable }?.direction
+                    pulse?.takeIf { it.isActionable }?.direction,
+                    spectra?.takeIf { it.isActionable }?.direction,
+                    vortex?.takeIf { it.isActionable }?.direction
                 )
                 val buys = activeDirs.count { it == ApexDirection.BUY }
                 val sells = activeDirs.count { it == ApexDirection.SELL }
@@ -165,11 +183,13 @@ object BacktestEngine {
                         apex?.isActionable == true && apex.direction == dir -> Triple(apex.entryPrice, apex.stopLoss, apex.tp1Price)
                         strat?.isActionable == true && strat.direction == dir -> Triple(strat.entryPrice, strat.stopLoss, strat.tp1Price)
                         pulse?.isActionable == true && pulse.direction == dir -> Triple(pulse.entryPrice, pulse.stopLoss, pulse.tp1Price)
+                        spectra?.isActionable == true && spectra.direction == dir -> Triple(spectra.entryPrice, spectra.stopLoss, spectra.tp1Price)
+                        vortex?.isActionable == true && vortex.direction == dir -> Triple(vortex.entryPrice, vortex.stopLoss, vortex.tp1Price)
                         else -> null
                     }
                     if (ref != null) {
-                        val r = simulateTrade(dir, ref.first, ref.second, ref.third, totalCostUsd, futureBars, false)
-                        val rBe = simulateTrade(dir, ref.first, ref.second, ref.third, totalCostUsd, futureBars, true)
+                        val r = simulateTrade(dir, ref.first, ref.second, ref.third, barTotalCostUsd, futureBars, false)
+                        val rBe = simulateTrade(dir, ref.first, ref.second, ref.third, barTotalCostUsd, futureBars, true)
                         consStats.record(r.first, rBe.first, i + r.second)
                         if (i < splitIdx) {
                             isTrades++
@@ -187,7 +207,14 @@ object BacktestEngine {
             }
         }
 
-        val rows = listOf(apexStats.toRow(), stratStats.toRow(), pulseStats.toRow(), consStats.toRow())
+        val rows = listOf(
+            apexStats.toRow(),
+            stratStats.toRow(),
+            pulseStats.toRow(),
+            spectraStats.toRow(),
+            vortexStats.toRow(),
+            consStats.toRow()
+        )
         val avgCostR = if (avgCostDragCount > 0) avgCostDragSum / avgCostDragCount else 0.08
         val barsTested = endIdx - startIdx
 
@@ -220,7 +247,7 @@ object BacktestEngine {
             rows = rows,
             note = String.format(
                 Locale.US,
-                "Uji konservatif %d bar M15 bebas lookahead H1 (SL duluan bila TP & SL di 1 bar, biaya $%.2f/oz). Kolom BE menampilkan efek geser SL ke modal saat +1.0R.",
+                "Uji konservatif %d bar M15 bebas lookahead H1 (SL duluan, spread 1.8× saat rollover UTC 21–22, biaya dasar $%.2f/oz). Konsensus ≥2/5 mencakup APEX-Q, STRAT-X, PULSE-V, SPECTRA-Z & VORTEX-M.",
                 barsTested, totalCostUsd
             ),
             walkForwardSummary = wfSummary,

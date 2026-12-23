@@ -22,7 +22,7 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
     private var tts: TextToSpeech? = null
     private val isReady = AtomicBoolean(false)
     private var isIndonesianSupported = true
-    private var pendingMessage: Triple<String, String, String>? = null
+    private val pendingMessages = ArrayDeque<Triple<String, String, String>>()
 
     @Synchronized
     private fun ensureInitialized() {
@@ -62,10 +62,10 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
             isReady.set(true)
 
             synchronized(this) {
-                pendingMessage?.let { (idText, enText, id) ->
+                while (pendingMessages.isNotEmpty()) {
+                    val (idText, enText, id) = pendingMessages.removeFirst()
                     val finalText = if (isIndonesianSupported) idText else enText
-                    speakNow(engine, finalText, id)
-                    pendingMessage = null
+                    speakNow(engine, finalText, id, flush = false)
                 }
             }
         } catch (e: Exception) {
@@ -81,14 +81,16 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
     ) {
         val dirWord = if (direction == SignalDirection.BUY) "BUY" else "SELL"
         val idText = when {
-            agreementCount >= 6 -> "Perhatian. Sinyal sempurna mutlak XAUUSD searah $dirWord. Seluruh 6 mesin independen dan makro sepakat $dirWord."
+            agreementCount >= 7 -> "Perhatian. Sinyal absolut XAUUSD searah $dirWord. Seluruh 7 mesin independen, makro, dan mikrostruktur sepakat $dirWord."
+            agreementCount >= 6 -> "Perhatian. Sinyal sempurna mutlak XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat $dirWord."
             agreementCount >= 5 -> "Perhatian. Sinyal mutlak XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat $dirWord."
             agreementCount >= 4 -> "Perhatian. Sinyal sempurna XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat $dirWord."
             agreementCount >= 3 -> "Perhatian. Sinyal super kuat XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin independen sepakat $dirWord."
             else -> "Perhatian. Sinyal XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat."
         }
         val enText = when {
-            agreementCount >= 6 -> "Maximum hexa alert. All 6 independent technical and macro engines aligned XAUUSD $dirWord."
+            agreementCount >= 7 -> "Absolute hepta alert. All 7 independent technical, macro, and microstructure engines aligned XAUUSD $dirWord."
+            agreementCount >= 6 -> "Maximum hexa alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
             agreementCount >= 5 -> "Maximum alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
             agreementCount >= 4 -> "Perfect alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
             agreementCount >= 3 -> "Super alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
@@ -101,28 +103,31 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
         val dirWord = if (direction == SignalDirection.BUY) "BUY" else "SELL"
         val idText = "Tes suara aktif. Sinyal emas searah $dirWord."
         val enText = "Voice test active. Aligned gold $dirWord signal."
-        enqueueSpeech(idText, enText, UTTERANCE_TEST)
+        enqueueSpeech(idText, enText, UTTERANCE_TEST, flush = true)
     }
 
     fun speakTradeMilestone(idText: String, enText: String) {
-        enqueueSpeech(idText, enText, "zuhri_trade_milestone")
+        enqueueSpeech(idText, enText, "zuhri_trade_milestone", flush = false)
     }
 
     @Synchronized
-    private fun enqueueSpeech(idText: String, enText: String, utteranceId: String) {
+    private fun enqueueSpeech(idText: String, enText: String, utteranceId: String, flush: Boolean = false) {
         ensureInitialized()
         val engine = tts
         if (engine != null && isReady.get()) {
             val message = if (isIndonesianSupported) idText else enText
-            speakNow(engine, message, utteranceId)
+            speakNow(engine, message, utteranceId, flush)
         } else {
-            pendingMessage = Triple(idText, enText, utteranceId)
+            if (flush) pendingMessages.clear()
+            while (pendingMessages.size >= 3) pendingMessages.removeFirst()
+            pendingMessages.addLast(Triple(idText, enText, utteranceId))
         }
     }
 
-    private fun speakNow(engine: TextToSpeech, text: String, utteranceId: String) {
+    private fun speakNow(engine: TextToSpeech, text: String, utteranceId: String, flush: Boolean) {
         try {
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            engine.speak(text, mode, null, utteranceId)
         } catch (e: Exception) {
             Log.e(TAG, "TTS speak failed", e)
         }
@@ -137,7 +142,7 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
         } finally {
             tts = null
             isReady.set(false)
-            pendingMessage = null
+            pendingMessages.clear()
         }
     }
 }

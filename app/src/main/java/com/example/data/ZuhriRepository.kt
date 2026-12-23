@@ -5,6 +5,7 @@ import com.example.core.ApexQuantEngine
 import com.example.core.AuditLogItem
 import com.example.core.BackupPayload
 import com.example.core.BackupSerializer
+import com.example.core.BadTickFilter
 import com.example.core.BasisCalibrator
 import com.example.core.Candle
 import com.example.core.ChartTimeframe
@@ -21,7 +22,11 @@ import com.example.core.MarketGuards
 import com.example.core.MarketRegime
 import com.example.core.MarketSession
 import com.example.core.MarketSessionClock
+import com.example.core.OutcomeAccounting
+import com.example.core.PersistedRuntimeState
 import com.example.core.PulseVolEngine
+import com.example.core.RuntimeStateCodec
+import com.example.core.ShadowPositionRecord
 import com.example.core.SignalAutoResolver
 import com.example.core.SignalDirection
 import com.example.core.SignalStatus
@@ -31,6 +36,7 @@ import com.example.core.StratStructEngine
 import com.example.core.StressTier
 import com.example.core.SystemState
 import com.example.core.TradingSignal
+import com.example.core.VortexMicroEngine
 import com.example.core.ZfCoreEngine
 import com.example.data.local.AuditLogEntity
 import com.example.data.local.SessionSnapshotEntity
@@ -110,6 +116,19 @@ class ZuhriRepository(
     private var lastStatusStateKey: String = ""
     private val rollingSpreadSamples = ArrayDeque<Double>()
     private val rangingZDriftSamples = ArrayDeque<Double>()
+    private val badTickFilter = BadTickFilter()
+    private val entryEquityMap = LinkedHashMap<String, Double>()
+    private val appliedPnlMap = LinkedHashMap<String, Double>()
+    private var lastEngineEvalAtMs = 0L
+    private var lastEngineEvalMid = 0.0
+    private var lastEngineEvalBarTs = 0L
+    private var cachedApexSignal: com.example.core.ApexQuantSignal? = null
+    private var cachedStratSignal: com.example.core.StratStructSignal? = null
+    private var cachedPulseSignal: com.example.core.PulseVolSignal? = null
+    private var cachedMacroSignal: com.example.core.MacroEngineSignal? = null
+    private var cachedSpectraSignal: com.example.core.SpectraQuantSignal? = null
+    private var cachedVortexSignal: com.example.core.VortexMicroSignal? = null
+    private var lastEngineEvalMacroTs = 0L
 
     @Volatile
     private var currentConfig: EngineConfig = EngineConfig()
@@ -125,17 +144,7 @@ class ZuhriRepository(
     @Volatile
     private var lastWarmupFetchAttemptMs: Long = 0L
 
-    private data class ShadowPosition(
-        val key: String,
-        val dir: SignalDirection,
-        val entry: Double,
-        val sl: Double,
-        val tp1: Double,
-        val engines: Set<String> = emptySet(),
-        val movedToBe: Boolean = false
-    )
-
-    private var activeShadow: ShadowPosition? = null
+    private val activeShadows = ArrayList<ShadowPositionRecord>()
     private var shadowWins = 0
     private var shadowLosses = 0
     private var shadowNetR = 0.0
@@ -173,9 +182,50 @@ class ZuhriRepository(
                 val loadedBe = runCatching { settingsStore.loadBeProtectedKeys() }.getOrDefault(emptySet())
                 beProtectedKeys.clear()
                 beProtectedKeys.addAll(loadedBe)
+
+                val runtime = RuntimeStateCodec.decode(runCatching { settingsStore.loadRuntimeStateJson() }.getOrNull())
+                activeShadows.clear()
+                activeShadows.addAll(runtime.activeShadows)
+                lastNotifiedConfluenceKey = runtime.lastNotifiedConfluenceKey
+                lastConfluenceAlertAtMs = runtime.lastConfluenceAlertAtMs
+                lastConfluenceAlertDir = runtime.lastConfluenceAlertDir
+                lastMilestoneTp1Key = runtime.lastMilestoneTp1Key
+                lastMilestoneSlKey = runtime.lastMilestoneSlKey
+                lastMilestoneBeKey = runtime.lastMilestoneBeKey
+                synchronized(rollingSpreadSamples) {
+                    rollingSpreadSamples.clear()
+                    runtime.rollingSpreads.forEach { rollingSpreadSamples.addLast(it) }
+                }
+                rangingZDriftSamples.clear()
+                runtime.rangingZDrifts.forEach { rangingZDriftSamples.addLast(it) }
+                entryEquityMap.clear()
+                entryEquityMap.putAll(runtime.entryEquityMap)
+                appliedPnlMap.clear()
+                appliedPnlMap.putAll(runtime.appliedPnlMap)
+
                 loadWarmupCachesFromDisk()
             }
         }
+    }
+
+    private suspend fun persistRuntimeStateLocked() {
+        val spreads = synchronized(rollingSpreadSamples) { rollingSpreadSamples.toList() }
+        val encoded = RuntimeStateCodec.encode(
+            PersistedRuntimeState(
+                activeShadows = activeShadows.toList(),
+                lastNotifiedConfluenceKey = lastNotifiedConfluenceKey,
+                lastConfluenceAlertAtMs = lastConfluenceAlertAtMs,
+                lastConfluenceAlertDir = lastConfluenceAlertDir,
+                lastMilestoneTp1Key = lastMilestoneTp1Key,
+                lastMilestoneSlKey = lastMilestoneSlKey,
+                lastMilestoneBeKey = lastMilestoneBeKey,
+                rollingSpreads = spreads,
+                rangingZDrifts = rangingZDriftSamples.toList(),
+                entryEquityMap = entryEquityMap.toMap(),
+                appliedPnlMap = appliedPnlMap.toMap()
+            )
+        )
+        runCatching { settingsStore.saveRuntimeStateJson(encoded) }
     }
 
     fun startEngineLoop() {
@@ -337,7 +387,7 @@ class ZuhriRepository(
                 val l = r.optDouble(3)
                 val c = r.optDouble(4)
                 val v = r.optDouble(5, 0.0)
-                if (ts > 0L && o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && c > 0.0) {
+                if (ts > 0L && o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && minOf(o, h, l, c) > 0.0) {
                     out.add(Candle(ts, o, h, l, c, v.coerceAtLeast(0.0)))
                 }
             }
@@ -437,12 +487,10 @@ class ZuhriRepository(
 
         val prev = lastConfirmedQuote
         val atrM5 = _snapshot.value.indicators.atrM5
-        if (prev != null && atrM5 > 0.5) {
-            val jump = abs(fetched.mid - prev.mid)
-            if (jump > atrM5 * 4.5 && fetched.quoteTimestampMs <= prev.quoteTimestampMs + 2000L) {
-                logAudit("GATE", "Bad-Tick Difilter", "Lompatan harga $${String.format(Locale.US, "%.2f", jump)} > 4.5×ATR_M5 diabaikan.")
-                return
-            }
+        if (!badTickFilter.evaluate(fetched, prev, atrM5)) {
+            val jump = if (prev != null) abs(fetched.mid - prev.mid) else 0.0
+            logAudit("GATE", "Bad-Tick Dikarantina", "Lompatan harga $${String.format(Locale.US, "%.2f", jump)} > 4.5×ATR_M5 menunggu konfirmasi tick ke-2.")
+            return
         }
 
         if (!fetched.isEstimatedSpread && fetched.spreadPrice in 0.01..5.0) {
@@ -477,8 +525,27 @@ class ZuhriRepository(
                 candlesM5 = m5Res?.first ?: curr.candlesM5,
                 candlesM15 = m15Res?.first ?: curr.candlesM15,
                 candlesH1 = h1Res?.first ?: curr.candlesH1,
-                ohlcvSource = m15Res?.second ?: curr.ohlcvSource
+                ohlcvSource = m15Res?.second ?: m5Res?.second ?: h1Res?.second ?: curr.ohlcvSource
             )
+        }
+        // Keep 60-day warmup backtest caches fresh with incoming live M15 & H1 bars
+        m15Res?.first?.takeIf { it.isNotEmpty() }?.let { freshM15 ->
+            if (warmupM15Cache.isNotEmpty()) {
+                warmupM15Cache = (warmupM15Cache + freshM15)
+                    .associateBy { it.timestampMs }
+                    .values
+                    .sortedBy { it.timestampMs }
+                    .takeLast(2500)
+            }
+        }
+        h1Res?.first?.takeIf { it.isNotEmpty() }?.let { freshH1 ->
+            if (warmupH1Cache.isNotEmpty()) {
+                warmupH1Cache = (warmupH1Cache + freshH1)
+                    .associateBy { it.timestampMs }
+                    .values
+                    .sortedBy { it.timestampMs }
+                    .takeLast(1200)
+            }
         }
     }
 
@@ -590,7 +657,8 @@ class ZuhriRepository(
                     val localAtr = max(Indicators.wilderAtr(window, 14), 0.5)
                     val vwapAtBar = vwapSeries.getOrNull(idx) ?: bar.close
                     val z = (bar.close - vwapAtBar) / localAtr
-                    val vr = if (medVol > 1.0 && bar.volume > 0.0) bar.volume / medVol else 1.0
+                    val localMedVol = Indicators.medianVolumeSameHour(evalM15.subList(0, idx + 1), bar.timestampMs, 20)
+                    val vr = if (localMedVol > 1.0 && bar.volume > 0.0) bar.volume / localMedVol else 1.0
                     val s = ZfCoreEngine.computeSRawValue(z, vr)
                     if (s.isFinite()) seedSamples.add(s)
                 }
@@ -698,7 +766,8 @@ class ZuhriRepository(
                     while (rangingZDriftSamples.size > 120) rangingZDriftSamples.removeFirst()
                 }
 
-                if (stress.sRaw < stress.p50 && (quote?.spreadPrice ?: 0.0) <= 0.18 * atrM5) {
+                val effSpreadCheck = (quote?.spreadPrice ?: 0.0) + config.brokerSpreadOffsetUsd.coerceAtLeast(0.0)
+                if (stress.sRaw < stress.p50 && effSpreadCheck <= 0.18 * atrM5) {
                     stableBarsAfterCooldown++
                 } else {
                     stableBarsAfterCooldown = 0
@@ -795,6 +864,8 @@ class ZuhriRepository(
                     }
                     if (insertedId != -1L) {
                         activeSig = candidate
+                        entryEquityMap[candidate.idempotencyKey] = config.equityUsd
+                        persistRuntimeStateLocked()
                         logAudit(
                             "SIGNAL",
                             "Sinyal ${candidate.direction.label} · Playbook ${candidate.playbook.code}",
@@ -805,7 +876,7 @@ class ZuhriRepository(
                             )
                         )
                         if (config.notifyOnSignal) {
-                            notifier.notifyNewSignal(candidate)
+                            notifier.notifyNewSignal(candidate, config.brokerPriceOffsetUsd)
                         }
                     }
                 }
@@ -813,40 +884,76 @@ class ZuhriRepository(
 
             val quoteForEngines = effectiveQuote ?: quote
             val computedKeyLevels = Indicators.computeKeyPriceLevels(calM15.candles)
+            val extraCostPerOz = config.slippageBufferUsd + config.commissionRtPerLot / config.contractSizeOz.coerceAtLeast(1.0)
+            val currentMid = quoteForEngines?.mid ?: evalM15.lastOrNull()?.close ?: 0.0
+            val shouldEvalCompanions = lastEngineEvalBarTs == 0L ||
+                isNewM15Bar ||
+                cachedVortexSignal == null ||
+                freshMacro.updatedAtMs != lastEngineEvalMacroTs ||
+                abs(currentMid - lastEngineEvalMid) >= 0.25 ||
+                (nowMs - lastEngineEvalAtMs) >= 8_000L
 
-            val apexSignal = ApexQuantEngine.evaluate(
-                nowMs = nowMs,
-                quote = quoteForEngines,
-                candlesM15 = evalM15,
-                candlesH1 = evalH1
-            )
-            val stratSignal = StratStructEngine.evaluate(
-                nowMs = nowMs,
-                quote = quoteForEngines,
-                candlesM15 = evalM15,
-                candlesH1 = evalH1
-            )
-            val pulseSignal = PulseVolEngine.evaluate(
-                nowMs = nowMs,
-                quote = quoteForEngines,
-                candlesM15 = evalM15,
-                candlesH1 = evalH1
-            )
-            val macroSignal = MacroIntermarketEngine.evaluate(
-                nowMs = nowMs,
-                macro = freshMacro,
-                quote = quoteForEngines,
-                atrM5 = atrM5,
-                session = session
-            )
-            val spectraSignal = SpectraQuantEngine.evaluate(
-                nowMs = nowMs,
-                quote = quoteForEngines,
-                candlesM15 = evalM15,
-                candlesH1 = evalH1,
-                candlesM5 = evalM5,
-                keyLevels = computedKeyLevels
-            )
+            val apexSignal = if (shouldEvalCompanions) {
+                ApexQuantEngine.evaluate(
+                    nowMs = nowMs,
+                    quote = quoteForEngines,
+                    candlesM15 = evalM15,
+                    candlesH1 = evalH1,
+                    extraCostPerOzUsd = extraCostPerOz
+                ).also { cachedApexSignal = it }
+            } else cachedApexSignal
+            val stratSignal = if (shouldEvalCompanions) {
+                StratStructEngine.evaluate(
+                    nowMs = nowMs,
+                    quote = quoteForEngines,
+                    candlesM15 = evalM15,
+                    candlesH1 = evalH1,
+                    extraCostPerOzUsd = extraCostPerOz
+                ).also { cachedStratSignal = it }
+            } else cachedStratSignal
+            val pulseSignal = if (shouldEvalCompanions) {
+                PulseVolEngine.evaluate(
+                    nowMs = nowMs,
+                    quote = quoteForEngines,
+                    candlesM15 = evalM15,
+                    candlesH1 = evalH1,
+                    extraCostPerOzUsd = extraCostPerOz
+                ).also { cachedPulseSignal = it }
+            } else cachedPulseSignal
+            val macroSignal = if (shouldEvalCompanions || cachedMacroSignal == null) {
+                MacroIntermarketEngine.evaluate(
+                    nowMs = nowMs,
+                    macro = freshMacro,
+                    quote = quoteForEngines,
+                    atrM5 = atrM5,
+                    session = session
+                ).also { cachedMacroSignal = it }
+            } else cachedMacroSignal!!
+            val spectraSignal = if (shouldEvalCompanions) {
+                SpectraQuantEngine.evaluate(
+                    nowMs = nowMs,
+                    quote = quoteForEngines,
+                    candlesM15 = evalM15,
+                    candlesH1 = evalH1,
+                    candlesM5 = evalM5,
+                    keyLevels = computedKeyLevels,
+                    extraCostPerOzUsd = extraCostPerOz
+                ).also { cachedSpectraSignal = it }
+            } else cachedSpectraSignal
+            val vortexSignal = if (shouldEvalCompanions) {
+                VortexMicroEngine.evaluate(
+                    nowMs = nowMs,
+                    quote = quoteForEngines,
+                    candlesM15 = evalM15,
+                    extraCostPerOzUsd = extraCostPerOz
+                ).also { cachedVortexSignal = it }
+            } else cachedVortexSignal
+            if (shouldEvalCompanions) {
+                lastEngineEvalAtMs = nowMs
+                lastEngineEvalMid = currentMid
+                lastEngineEvalBarTs = lastBarTs
+                lastEngineEvalMacroTs = freshMacro.updatedAtMs
+            }
 
             val globalSafety = MarketGuards.evaluateGlobalAlertSafety(
                 session = session,
@@ -867,7 +974,8 @@ class ZuhriRepository(
                 fifthEngine = macroSignal,
                 regime = activeRegime,
                 adaptiveMultipliers = adaptiveMultipliers,
-                sixthEngine = spectraSignal
+                sixthEngine = spectraSignal,
+                seventhEngine = vortexSignal
             )
 
             val refDir = confluence.direction ?: activeSig?.direction
@@ -876,16 +984,19 @@ class ZuhriRepository(
                 ?: stratSignal?.takeIf { it.isActionable }?.entryPrice
                 ?: pulseSignal?.takeIf { it.isActionable }?.entryPrice
                 ?: spectraSignal?.takeIf { it.isActionable }?.entryPrice
+                ?: vortexSignal?.takeIf { it.isActionable }?.entryPrice
             val refSl = activeSig?.stopLoss
                 ?: apexSignal?.takeIf { it.isActionable }?.stopLoss
                 ?: stratSignal?.takeIf { it.isActionable }?.stopLoss
                 ?: pulseSignal?.takeIf { it.isActionable }?.stopLoss
                 ?: spectraSignal?.takeIf { it.isActionable }?.stopLoss
+                ?: vortexSignal?.takeIf { it.isActionable }?.stopLoss
             val refTp1 = activeSig?.tp1Price
                 ?: apexSignal?.takeIf { it.isActionable }?.tp1Price
                 ?: stratSignal?.takeIf { it.isActionable }?.tp1Price
                 ?: pulseSignal?.takeIf { it.isActionable }?.tp1Price
                 ?: spectraSignal?.takeIf { it.isActionable }?.tp1Price
+                ?: vortexSignal?.takeIf { it.isActionable }?.tp1Price
 
             val pullbackZone = if (refDir != null && refEntry != null && refSl != null) {
                 MarketGuards.buildPullbackZone(refDir, refEntry, refSl, atrM15)
@@ -898,9 +1009,10 @@ class ZuhriRepository(
             )
 
             val pairKey = confluence.pairIdempotencyKey
-            val minReq = config.minConfluenceAlerts.coerceIn(2, 6)
+            val minReq = config.minConfluenceAlerts.coerceIn(2, 7)
             val dirCooldownPassed = confluence.direction != lastConfluenceAlertDir ||
                 (nowMs - lastConfluenceAlertAtMs) >= 10L * 60_000L
+            var runtimeDirty = isNewM15Bar
             if (confluence.isStrongConfluence &&
                 confluence.agreementCount >= minReq &&
                 globalSafety.isSafeForConfluenceAlert &&
@@ -911,10 +1023,12 @@ class ZuhriRepository(
                 lastNotifiedConfluenceKey = pairKey
                 lastConfluenceAlertAtMs = nowMs
                 lastConfluenceAlertDir = confluence.direction
+                runtimeDirty = true
                 logAudit(
                     "CONFLUENCE",
                     when {
-                        confluence.isHexaConfluence -> "MUTLAK 6/6 · ${confluence.direction?.label}"
+                        confluence.isHeptaConfluence -> "ABSOLUT 7/7 · ${confluence.direction?.label}"
+                        confluence.isHexaConfluence -> "MUTLAK 6/${confluence.totalEngines} · ${confluence.direction?.label}"
                         confluence.isPentaConfluence -> "MUTLAK 5/${confluence.totalEngines} · ${confluence.direction?.label}"
                         confluence.isQuadConfluence -> "SEMPURNA 4/${confluence.totalEngines} · ${confluence.direction?.label}"
                         confluence.isTripleConfluence -> "SUPER KUAT 3/${confluence.totalEngines} · ${confluence.direction?.label}"
@@ -924,13 +1038,24 @@ class ZuhriRepository(
                 )
                 if (config.notifyOnConfluence) {
                     notifier.notifyDualConfluence(
-                        activeSig, apexSignal, stratSignal, pulseSignal, macroSignal, confluence, spectraSignal
+                        mainSignal = activeSig,
+                        companion = apexSignal,
+                        thirdEngine = stratSignal,
+                        fourthEngine = pulseSignal,
+                        fifthEngine = macroSignal,
+                        comparison = confluence,
+                        sixthEngine = spectraSignal,
+                        priceOffsetUsd = config.brokerPriceOffsetUsd,
+                        seventhEngine = vortexSignal
                     )
                 }
                 if (config.voiceAlertOnConfluence && !isQuietNow) {
                     notifier.speakConfluence(activeSig, confluence)
                 }
-                if (activeShadow == null && effectiveQuote != null && refDir != null && refSl != null && refTp1 != null) {
+                if (activeShadows.size < 3 &&
+                    activeShadows.none { it.key == pairKey } &&
+                    effectiveQuote != null && refDir != null && refSl != null && refTp1 != null
+                ) {
                     val realisticEntry = if (refDir == SignalDirection.BUY) effectiveQuote.ask else effectiveQuote.bid
                     val participants = buildSet {
                         if (activeSig != null && activeSig.direction == refDir) add("ZF")
@@ -939,65 +1064,89 @@ class ZuhriRepository(
                         if (pulseSignal?.isActionable == true && pulseSignal.direction.name == refDir.name) add("PULSE")
                         if (macroSignal.isActionable && macroSignal.direction.name == refDir.name) add("MACRO")
                         if (spectraSignal?.isActionable == true && spectraSignal.direction.name == refDir.name) add("SPECTRA")
+                        if (vortexSignal?.isActionable == true && vortexSignal.direction.name == refDir.name) add("VORTEX")
                     }
-                    activeShadow = ShadowPosition(pairKey, refDir, realisticEntry, refSl, refTp1, engines = participants)
+                    activeShadows.add(
+                        ShadowPositionRecord(pairKey, refDir, realisticEntry, refSl, refTp1, engines = participants, movedToBe = false)
+                    )
+                    runtimeDirty = true
                 }
             }
 
-            // Evaluate open Bid/Ask shadow paper trade against real live quote
-            val openShadow = activeShadow
-            if (openShadow != null && effectiveQuote != null) {
-                val slDist = abs(openShadow.entry - openShadow.sl).coerceAtLeast(0.5)
-                val tpDist = abs(openShadow.tp1 - openShadow.entry).coerceAtLeast(0.5)
-                val exitPrice = if (openShadow.dir == SignalDirection.BUY) effectiveQuote.bid else effectiveQuote.ask
-                val currentSl = if (openShadow.movedToBe) openShadow.entry else openShadow.sl
-                val hitSl = if (openShadow.dir == SignalDirection.BUY) exitPrice <= currentSl else exitPrice >= currentSl
-                val hitTp = if (openShadow.dir == SignalDirection.BUY) exitPrice >= openShadow.tp1 else exitPrice <= openShadow.tp1
-                if (hitSl) {
-                    val realizedR = if (openShadow.movedToBe) 0.0 else -1.0
-                    if (!openShadow.movedToBe) {
-                        shadowLosses++
-                        shadowNetR -= 1.0
+            // Evaluate open Bid/Ask shadow paper trades (max 3 concurrent) against real live quote
+            if (activeShadows.isNotEmpty() && effectiveQuote != null) {
+                var statsDirty = false
+                val remaining = ArrayList<ShadowPositionRecord>(activeShadows.size)
+                for (openShadow in activeShadows) {
+                    val slDist = abs(openShadow.entry - openShadow.sl).coerceAtLeast(0.5)
+                    val tpDist = abs(openShadow.tp1 - openShadow.entry).coerceAtLeast(0.5)
+                    val exitPrice = if (openShadow.dir == SignalDirection.BUY) effectiveQuote.bid else effectiveQuote.ask
+                    val currentSl = if (openShadow.movedToBe) openShadow.entry else openShadow.sl
+                    val hitSl = if (openShadow.dir == SignalDirection.BUY) exitPrice <= currentSl else exitPrice >= currentSl
+                    val hitTp = if (openShadow.dir == SignalDirection.BUY) exitPrice >= openShadow.tp1 else exitPrice <= openShadow.tp1
+                    if (hitSl) {
+                        val realizedR = if (openShadow.movedToBe) 0.0 else -1.0
+                        if (!openShadow.movedToBe) {
+                            shadowLosses++
+                            shadowNetR -= 1.0
+                        }
+                        adaptiveStats = AdaptiveWeightTracker.recordOutcome(adaptiveStats, openShadow.engines, realizedR)
+                        statsDirty = true
+                        runtimeDirty = true
+                        val label = if (openShadow.movedToBe) "Shadow BE (0.00R)" else "Shadow SL (-1.00R)"
+                        logAudit("INFO", label, "Total: ${shadowWins}W/${shadowLosses}L (${String.format(Locale.US, "%+.2f", shadowNetR)}R)")
+                    } else if (hitTp) {
+                        val r = tpDist / slDist
+                        shadowWins++
+                        shadowNetR += r
+                        adaptiveStats = AdaptiveWeightTracker.recordOutcome(adaptiveStats, openShadow.engines, r)
+                        statsDirty = true
+                        runtimeDirty = true
+                        logAudit("SIGNAL", "Shadow TP1 (+${String.format(Locale.US, "%.2f", r)}R)", "Total: ${shadowWins}W/${shadowLosses}L (${String.format(Locale.US, "%+.2f", shadowNetR)}R)")
+                    } else if (!openShadow.movedToBe) {
+                        val oneRPrice = if (openShadow.dir == SignalDirection.BUY) openShadow.entry + slDist else openShadow.entry - slDist
+                        val hitOneR = if (openShadow.dir == SignalDirection.BUY) exitPrice >= oneRPrice else exitPrice <= oneRPrice
+                        if (hitOneR) {
+                            remaining.add(openShadow.copy(sl = openShadow.entry, movedToBe = true))
+                            runtimeDirty = true
+                            logAudit("INFO", "Shadow +1.0R -> Geser SL ke BE", String.format(Locale.US, "%s @ %.2f diamankan di titik modal.", openShadow.dir.label, openShadow.entry))
+                        } else {
+                            remaining.add(openShadow)
+                        }
+                    } else {
+                        remaining.add(openShadow)
                     }
-                    adaptiveStats = AdaptiveWeightTracker.recordOutcome(adaptiveStats, openShadow.engines, realizedR)
-                    activeShadow = null
+                }
+                activeShadows.clear()
+                activeShadows.addAll(remaining)
+                if (statsDirty) {
                     runCatching {
                         settingsStore.saveShadowStats(shadowWins, shadowLosses, shadowNetR)
                         settingsStore.saveAdaptiveWeightsJson(AdaptiveWeightTracker.serialize(adaptiveStats))
-                    }
-                    val label = if (openShadow.movedToBe) "Shadow BE (0.00R)" else "Shadow SL (-1.00R)"
-                    logAudit("INFO", label, "Total: ${shadowWins}W/${shadowLosses}L (${String.format(Locale.US, "%+.2f", shadowNetR)}R)")
-                } else if (hitTp) {
-                    val r = tpDist / slDist
-                    shadowWins++
-                    shadowNetR += r
-                    adaptiveStats = AdaptiveWeightTracker.recordOutcome(adaptiveStats, openShadow.engines, r)
-                    activeShadow = null
-                    runCatching {
-                        settingsStore.saveShadowStats(shadowWins, shadowLosses, shadowNetR)
-                        settingsStore.saveAdaptiveWeightsJson(AdaptiveWeightTracker.serialize(adaptiveStats))
-                    }
-                    logAudit("SIGNAL", "Shadow TP1 (+${String.format(Locale.US, "%.2f", r)}R)", "Total: ${shadowWins}W/${shadowLosses}L (${String.format(Locale.US, "%+.2f", shadowNetR)}R)")
-                } else if (!openShadow.movedToBe) {
-                    val oneRPrice = if (openShadow.dir == SignalDirection.BUY) openShadow.entry + slDist else openShadow.entry - slDist
-                    val hitOneR = if (openShadow.dir == SignalDirection.BUY) exitPrice >= oneRPrice else exitPrice <= oneRPrice
-                    if (hitOneR) {
-                        activeShadow = openShadow.copy(sl = openShadow.entry, movedToBe = true)
-                        logAudit("INFO", "Shadow +1.0R -> Geser SL ke BE", String.format(Locale.US, "%s @ %.2f diamankan di titik modal.", openShadow.dir.label, openShadow.entry))
                     }
                 }
             }
 
             val shadowTotal = shadowWins + shadowLosses
+            val beCount = activeShadows.count { it.movedToBe }
             val shadowSummary = when {
-                shadowTotal == 0 && activeShadow != null -> {
-                    val beTag = if (activeShadow!!.movedToBe) " [BE]" else ""
-                    "Aktif: ${activeShadow!!.dir.label}$beTag @ ${String.format(Locale.US, "%.2f", activeShadow!!.entry)}"
+                shadowTotal == 0 && activeShadows.isNotEmpty() -> {
+                    val first = activeShadows.first()
+                    val beTag = if (first.movedToBe) " [BE]" else ""
+                    if (activeShadows.size == 1) {
+                        "Aktif: ${first.dir.label}$beTag @ ${String.format(Locale.US, "%.2f", first.entry)}"
+                    } else {
+                        "Aktif: ${activeShadows.size} posisi (${beCount} BE)"
+                    }
                 }
                 shadowTotal == 0 -> "Belum ada hasil shadow live (menunggu sinyal searah aman)."
                 else -> {
                     val wr = (shadowWins.toDouble() / shadowTotal) * 100.0
-                    val activeTag = if (activeShadow?.movedToBe == true) " · Aktif [BE]" else ""
+                    val activeTag = when {
+                        activeShadows.isEmpty() -> ""
+                        beCount > 0 -> " · ${activeShadows.size} Aktif ($beCount BE)"
+                        else -> " · ${activeShadows.size} Aktif"
+                    }
                     String.format(Locale.US, "%dW/%dL (%.0f%% · %+.2fR)%s", shadowWins, shadowLosses, wr, shadowNetR, activeTag)
                 }
             }
@@ -1020,6 +1169,7 @@ class ZuhriRepository(
                 pulseSignal = pulseSignal,
                 macroSignal = macroSignal,
                 spectraSignal = spectraSignal,
+                vortexSignal = vortexSignal,
                 globalSafety = globalSafety,
                 pullbackZone = pullbackZone,
                 keyLevels = computedKeyLevels,
@@ -1055,7 +1205,8 @@ class ZuhriRepository(
                 val hitSl = if (isBuy) exitPrice <= effectiveSl else exitPrice >= effectiveSl
                 if (hitTp1 && activeSig.idempotencyKey != lastMilestoneTp1Key) {
                     lastMilestoneTp1Key = activeSig.idempotencyKey
-                    val msg = String.format(Locale.US, "TP1 %.2f tersentuh (exit %.2f)! Ambil 50%% profit & geser SL ke BE.", activeSig.tp1Price, exitPrice)
+                    runtimeDirty = true
+                    val msg = String.format(Locale.US, "TP1 %.2f tersentuh (exit %.2f)! Ambil 50%% profit & geser SL ke BE.", activeSig.tp1Price + config.brokerPriceOffsetUsd, exitPrice + config.brokerPriceOffsetUsd)
                     logAudit("SIGNAL", "TP1 TERCAPAI · ${activeSig.direction.label}", msg)
                     if (config.notifyOnSignal) notifier.notifyTradeMilestone("TP1 Tercapai · Geser SL ke BE", msg)
                     if (config.voiceAlertOnConfluence && !isQuietNow) {
@@ -1066,8 +1217,9 @@ class ZuhriRepository(
                     }
                 } else if (hitSl && activeSig.idempotencyKey != lastMilestoneSlKey) {
                     lastMilestoneSlKey = activeSig.idempotencyKey
+                    runtimeDirty = true
                     val slTitle = if (isBeArmed) "Area BE Tersentuh" else "Area Stop Loss Tersentuh"
-                    val msg = String.format(Locale.US, "Harga exit %.2f menyentuh level %.2f.", exitPrice, effectiveSl)
+                    val msg = String.format(Locale.US, "Harga exit %.2f menyentuh level %.2f.", exitPrice + config.brokerPriceOffsetUsd, effectiveSl + config.brokerPriceOffsetUsd)
                     logAudit("GATE", "$slTitle · ${activeSig.direction.label}", msg)
                     if (config.notifyOnSignal) notifier.notifyTradeMilestone(slTitle, msg)
                     if (config.voiceAlertOnConfluence && !isQuietNow) {
@@ -1078,7 +1230,8 @@ class ZuhriRepository(
                     }
                 } else if (hitOneR && activeSig.idempotencyKey != lastMilestoneBeKey && activeSig.idempotencyKey != lastMilestoneTp1Key) {
                     lastMilestoneBeKey = activeSig.idempotencyKey
-                    val msg = String.format(Locale.US, "Profit +1.0R tercapai (exit %.2f). Disarankan geser SL ke BE %.2f.", exitPrice, activeSig.entryPrice)
+                    runtimeDirty = true
+                    val msg = String.format(Locale.US, "Profit +1.0R tercapai (exit %.2f). Disarankan geser SL ke BE %.2f.", exitPrice + config.brokerPriceOffsetUsd, activeSig.entryPrice + config.brokerPriceOffsetUsd)
                     logAudit("SIGNAL", "+1.0R · Geser SL ke BE · ${activeSig.direction.label}", msg)
                     if (config.notifyOnSignal) notifier.notifyTradeMilestone("+1.0R Tercapai · Geser SL ke BE", msg)
                     if (config.voiceAlertOnConfluence && !isQuietNow) {
@@ -1090,12 +1243,17 @@ class ZuhriRepository(
                 }
             }
 
-            // Automatic live/catch-up outcome resolver for open archived signals
+            if (runtimeDirty) {
+                persistRuntimeStateLocked()
+            }
+
+            // Automatic live/catch-up outcome resolver for open archived signals (strictly closed M15 bars!)
             if (isNewM15Bar || nowMs - lastAutoResolveCheckMs >= 5_000L) {
                 lastAutoResolveCheckMs = nowMs
                 val openEntities = withContext(Dispatchers.IO) {
                     database.signalDao().getOpenSignals()
                 }
+                val totalCostPerOz = effectiveSpread + extraCostPerOz
                 var beChanged = false
                 for (entity in openEntities) {
                     val sig = entity.toDomain()
@@ -1103,9 +1261,10 @@ class ZuhriRepository(
                     val res = SignalAutoResolver.evaluateSignal(
                         signal = sig,
                         quote = effectiveQuote,
-                        candlesM15AfterSignal = evalM15,
+                        candlesM15AfterSignal = closedM15,
                         nowMs = nowMs,
-                        alreadyMovedToBe = alreadyBe
+                        alreadyMovedToBe = alreadyBe,
+                        costPerOzUsd = totalCostPerOz
                     ) ?: continue
                     if (res.reason == "BE_ARMED") {
                         if (beProtectedKeys.add(sig.idempotencyKey)) {
@@ -1129,7 +1288,7 @@ class ZuhriRepository(
             if (config.serviceEnabled && (nowMs - lastStatusNotifMs >= 10_000L || statusStateKey != lastStatusStateKey)) {
                 lastStatusNotifMs = nowMs
                 lastStatusStateKey = statusStateKey
-                notifier.updateStatus(updated)
+                notifier.updateStatus(updated, config.brokerPriceOffsetUsd)
             }
         }
     }
@@ -1165,24 +1324,42 @@ class ZuhriRepository(
         realizedR: Double?,
         updateAccountPnl: Boolean
     ) {
+        val prevEntity = withContext(Dispatchers.IO) {
+            database.signalDao().findByKey(signal.idempotencyKey)
+        }
+        val prevStatus = prevEntity?.let { runCatching { SignalStatus.valueOf(it.status) }.getOrNull() }
         withContext(Dispatchers.IO) {
             database.signalDao().updateOutcome(signal.idempotencyKey, status.name, realizedR)
         }
-        if (updateAccountPnl && realizedR != null) {
-            settingsStore.updateConfig { cfg ->
-                val pnlUsd = cfg.equityUsd * (signal.riskPctUsed / 100.0) * realizedR
-                val nextConsec = if (status == SignalStatus.LOSS) cfg.consecutiveLosses + 1 else 0
-                cfg.copy(
-                    equityUsd = (cfg.equityUsd + pnlUsd).coerceAtLeast(10.0),
-                    dailyRealizedPnlUsd = cfg.dailyRealizedPnlUsd + pnlUsd,
-                    weeklyRealizedPnlUsd = cfg.weeklyRealizedPnlUsd + pnlUsd,
-                    monthlyRealizedPnlUsd = cfg.monthlyRealizedPnlUsd + pnlUsd,
-                    consecutiveLosses = nextConsec
-                )
-            }
-            val latestCfg = settingsStore.configFlow.first()
-            if (latestCfg.consecutiveLosses >= 3) {
-                triggerCooldown(45, "3 kekalahan beruntun dalam satu sesi (Bab 7.2).")
+        if (updateAccountPnl) {
+            val prevApplied = appliedPnlMap[signal.idempotencyKey] ?: 0.0
+            val entryEq = entryEquityMap[signal.idempotencyKey] ?: currentConfig.equityUsd
+            val delta = OutcomeAccounting.computeDelta(
+                previousStatus = prevStatus,
+                previousAppliedPnlUsd = prevApplied,
+                newStatus = status,
+                newRealizedR = realizedR,
+                riskPctUsed = signal.riskPctUsed,
+                suggestedLots = signal.suggestedLots,
+                entryEquityUsd = entryEq,
+                currentConsecutiveLosses = currentConfig.consecutiveLosses
+            )
+            if (!delta.skippedZeroLot || prevApplied != 0.0) {
+                appliedPnlMap[signal.idempotencyKey] = delta.newAppliedPnlUsd
+                persistRuntimeStateLocked()
+                settingsStore.updateConfig { cfg ->
+                    cfg.copy(
+                        equityUsd = (cfg.equityUsd + delta.pnlDeltaUsd).coerceAtLeast(10.0),
+                        dailyRealizedPnlUsd = cfg.dailyRealizedPnlUsd + delta.pnlDeltaUsd,
+                        weeklyRealizedPnlUsd = cfg.weeklyRealizedPnlUsd + delta.pnlDeltaUsd,
+                        monthlyRealizedPnlUsd = cfg.monthlyRealizedPnlUsd + delta.pnlDeltaUsd,
+                        consecutiveLosses = delta.nextConsecutiveLosses
+                    )
+                }
+                val latestCfg = settingsStore.configFlow.first()
+                if (!delta.skippedZeroLot && latestCfg.consecutiveLosses >= 3) {
+                    triggerCooldown(45, "3 kekalahan beruntun dalam satu sesi (Bab 7.2).")
+                }
             }
         }
         logAudit(
@@ -1218,8 +1395,10 @@ class ZuhriRepository(
             shadowWins = 0
             shadowLosses = 0
             shadowNetR = 0.0
-            activeShadow = null
+            activeShadows.clear()
             lastNotifiedConfluenceKey = null
+            lastConfluenceAlertAtMs = 0L
+            lastConfluenceAlertDir = null
             adaptiveStats = AdaptiveWeightTracker.emptyMap()
             beProtectedKeys.clear()
             runCatching {
@@ -1227,6 +1406,7 @@ class ZuhriRepository(
                 settingsStore.saveAdaptiveWeightsJson(AdaptiveWeightTracker.serialize(adaptiveStats))
                 settingsStore.saveBeProtectedKeys(emptySet())
             }
+            persistRuntimeStateLocked()
             _snapshot.update {
                 it.copy(
                     shadowSummary = "Belum ada hasil shadow live (baru direset).",
@@ -1234,7 +1414,13 @@ class ZuhriRepository(
                 )
             }
         }
-        logAudit("INFO", "Reset Bobot Adaptif & Shadow", "Statistik Shadow Live dan bobot 6 mesin dikembalikan ke 1.00× netral.")
+        logAudit("INFO", "Reset Bobot Adaptif & Shadow", "Statistik Shadow Live dan bobot 7 mesin dikembalikan ke 1.00× netral.")
+    }
+
+    suspend fun getAllSignalsOnce(): List<TradingSignal> {
+        return withContext(Dispatchers.IO) {
+            database.signalDao().getAllSignalsOnce().map { it.toDomain() }
+        }
     }
 
     suspend fun exportBackupJson(): String {
@@ -1283,17 +1469,10 @@ class ZuhriRepository(
             settingsStore.updateConfig { cfg ->
                 cfg.copy(
                     equityUsd = payload.equityUsd,
-                    dailyStartEquityUsd = payload.equityUsd,
-                    weeklyStartEquityUsd = payload.equityUsd,
-                    monthlyStartEquityUsd = payload.equityUsd,
-                    dailyRealizedPnlUsd = 0.0,
-                    weeklyRealizedPnlUsd = 0.0,
-                    monthlyRealizedPnlUsd = 0.0,
-                    consecutiveLosses = 0,
                     baseRiskPct = payload.baseRiskPct,
                     brokerSpreadOffsetUsd = payload.brokerSpreadOffsetUsd,
                     brokerPriceOffsetUsd = payload.brokerPriceOffsetUsd,
-                    minConfluenceAlerts = payload.minConfluenceAlerts
+                    minConfluenceAlerts = payload.minConfluenceAlerts.coerceIn(2, 7)
                 )
             }
         }

@@ -25,7 +25,9 @@ object SignalAutoResolver {
         quote: LiveQuote?,
         candlesM15AfterSignal: List<Candle>,
         nowMs: Long,
-        alreadyMovedToBe: Boolean
+        alreadyMovedToBe: Boolean,
+        costPerOzUsd: Double = 0.0,
+        maxStaleSec: Double = 20.0
     ): AutoResolveOutcome? {
         if (signal.status != SignalStatus.ACTIVE && signal.status != SignalStatus.EXECUTED) {
             return null
@@ -39,12 +41,19 @@ object SignalAutoResolver {
         var activeSl = if (movedToBe) signal.entryPrice else signal.stopLoss
         val oneRPrice = if (isBuy) signal.entryPrice + slDist else signal.entryPrice - slDist
 
+        val spreadRef = signal.spreadAtSignal.coerceAtLeast(0.0)
+        val effectiveCostUsd = costPerOzUsd.coerceAtLeast(spreadRef)
+        val costR = (effectiveCostUsd / slDist).coerceIn(0.0, 0.5)
+
         // 1. Check closed M15 candles whose close occurs AFTER signal entry (prevents skipping the entry bar)
         for (bar in candlesM15AfterSignal) {
             val barCloseMs = bar.timestampMs + M15_BAR_MS
             if (barCloseMs <= signal.timestampMs) continue
-            val hitSl = if (isBuy) bar.low <= activeSl else bar.high >= activeSl
-            val hitTp = if (isBuy) bar.high >= signal.tp1Price else bar.low <= signal.tp1Price
+            // Realistic Ask estimate on SELL exits (Bid candle + spread)
+            val exitHigh = if (isBuy) bar.high else bar.high + spreadRef
+            val exitLow = if (isBuy) bar.low else bar.low + spreadRef
+            val hitSl = if (isBuy) exitLow <= activeSl else exitHigh >= activeSl
+            val hitTp = if (isBuy) exitHigh >= signal.tp1Price else exitLow <= signal.tp1Price
             if (hitSl) {
                 return if (movedToBe) {
                     AutoResolveOutcome(
@@ -74,7 +83,7 @@ object SignalAutoResolver {
                 )
             }
             if (!movedToBe) {
-                val hitOneR = if (isBuy) bar.high >= oneRPrice else bar.low <= oneRPrice
+                val hitOneR = if (isBuy) exitHigh >= oneRPrice else exitLow <= oneRPrice
                 if (hitOneR) {
                     movedToBe = true
                     activeSl = signal.entryPrice
@@ -82,8 +91,10 @@ object SignalAutoResolver {
             }
         }
 
-        // 2. Check live Bid (BUY) / Ask (SELL) tick
-        if (quote != null) {
+        // 2. Check fresh live Bid (BUY) / Ask (SELL) tick (skip stale/offline quotes)
+        val isQuoteFresh = quote != null &&
+            (quote.receivedAtMs <= 0L || (nowMs - quote.receivedAtMs) <= (maxStaleSec * 1000L).toLong())
+        if (quote != null && isQuoteFresh) {
             val exitPrice = if (isBuy) quote.bid else quote.ask
             val hitSl = if (isBuy) exitPrice <= activeSl else exitPrice >= activeSl
             val hitTp = if (isBuy) exitPrice >= signal.tp1Price else exitPrice <= signal.tp1Price
@@ -123,17 +134,23 @@ object SignalAutoResolver {
             }
         }
 
-        // 3. Time-stop expiration check (prevent signals hanging ACTIVE forever in Recap)
+        // 3. Time-stop expiration check (net of spread/slippage/commission cost)
         val timeStopMs = signal.playbook.timeStopBars.coerceAtLeast(4) * M15_BAR_MS
         if (nowMs >= signal.timestampMs + timeStopMs) {
-            val exitRef = if (quote != null) (if (isBuy) quote.bid else quote.ask) else candlesM15AfterSignal.lastOrNull()?.close ?: signal.entryPrice
+            val exitRef = if (quote != null && isQuoteFresh) {
+                if (isBuy) quote.bid else quote.ask
+            } else {
+                val lastClose = candlesM15AfterSignal.lastOrNull()?.close ?: signal.entryPrice
+                if (isBuy) lastClose else lastClose + spreadRef
+            }
             val rawR = (if (isBuy) exitRef - signal.entryPrice else signal.entryPrice - exitRef) / slDist
-            val boundedR = rawR.coerceIn(-1.0, signal.netRr.coerceAtLeast(1.0))
+            val netR = rawR - costR
+            val boundedR = netR.coerceIn(-1.0 - costR, signal.netRr.coerceAtLeast(1.0))
             return AutoResolveOutcome(
                 signalKey = signal.idempotencyKey,
                 newStatus = SignalStatus.TIME_STOP,
                 realizedR = boundedR,
-                reason = String.format(Locale.US, "Otomatis TIME-STOP (%+.2fR) setelah %d bar M15.", boundedR, signal.playbook.timeStopBars),
+                reason = String.format(Locale.US, "Otomatis TIME-STOP (%+.2fR net biaya) setelah %d bar M15.", boundedR, signal.playbook.timeStopBars),
                 crossedOneR = movedToBe
             )
         }

@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SignalDao {
-    @Query("SELECT * FROM signal_history ORDER BY timestampMs DESC LIMIT 200")
+    @Query("SELECT * FROM signal_history ORDER BY timestampMs DESC LIMIT 1000")
     fun observeSignals(): Flow<List<SignalEntity>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -82,8 +82,7 @@ abstract class VaultDatabase : RoomDatabase() {
                     context.applicationContext,
                     VaultDatabase::class.java,
                     "zuhri_vault_v3.db"
-                ).fallbackToDestructiveMigration(true)
-                    .build()
+                ).build()
                     .also { INSTANCE = it }
             }
         }

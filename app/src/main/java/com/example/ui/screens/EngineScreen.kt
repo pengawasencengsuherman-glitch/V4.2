@@ -564,6 +564,75 @@ fun EngineScreen(snapshot: EngineSnapshot) {
             }
         }
 
+        // 3g. Seventh Independent Engine (VORTEX-M V1 — Microstructure & Statistical Regime)
+        item {
+            val vortex = snapshot.vortexSignal
+            TerminalCard(
+                borderColor = when (vortex?.direction) {
+                    com.example.core.ApexDirection.BUY -> EmeraldBuy.copy(alpha = 0.55f)
+                    com.example.core.ApexDirection.SELL -> CrimsonSell.copy(alpha = 0.55f)
+                    else -> HairlineBorder
+                }
+            ) {
+                SectionHeader(
+                    title = "Pendamping VORTEX-M V1 (Mikro/SAR)",
+                    badge = vortex?.let { "${it.direction.label} ${it.convictionPct}%" } ?: "MEMUAT",
+                    badgeColor = when (vortex?.direction) {
+                        com.example.core.ApexDirection.BUY -> EmeraldBuy
+                        com.example.core.ApexDirection.SELL -> CrimsonSell
+                        else -> IceCyan
+                    }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Mesin ortogonal ke-7 ultra-ringan O(N): Variance Ratio VR(4), Parabolic SAR, Money Flow Index(14), Order Block Rejection, & migrasi POC Volume Profile.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkTertiary
+                )
+                if (vortex != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        vortex.factors.forEach { f ->
+                            val fc = when {
+                                f.vote > 0 -> EmeraldBuy
+                                f.vote < 0 -> CrimsonSell
+                                else -> InkSecondary
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(fc.copy(alpha = 0.12f))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(f.name, style = MaterialTheme.typography.bodySmall, color = InkPrimary, fontWeight = FontWeight.Medium)
+                                    Text(f.readout, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont), color = InkSecondary)
+                                }
+                                StatusPill(
+                                    text = when {
+                                        f.vote > 0 -> "BULL"
+                                        f.vote < 0 -> "BEAR"
+                                        else -> "NETRAL"
+                                    },
+                                    color = fc,
+                                    bgColor = fc.copy(alpha = 0.18f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        MetricCell("ENTRY", String.format(Locale.US, "%.2f", vortex.entryPrice), Modifier.weight(1f), InkPrimary)
+                        MetricCell("SL (SAR/ATR)", String.format(Locale.US, "%.2f", vortex.stopLoss), Modifier.weight(1f), CrimsonSell)
+                        MetricCell("TP1 (NET ${String.format(Locale.US, "%.1f", vortex.netRr)}R)", String.format(Locale.US, "%.2f", vortex.tp1Price), Modifier.weight(1f), EmeraldBuy)
+                    }
+                }
+            }
+        }
+
         // 4. Execution Realism Gate Checklist (7 gates)
         item {
             TerminalCard {

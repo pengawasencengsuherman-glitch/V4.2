@@ -19,6 +19,7 @@ import com.example.core.EngineSnapshot
 import com.example.core.SignalDirection
 import com.example.core.SpectraQuantSignal
 import com.example.core.TradingSignal
+import com.example.core.VortexMicroSignal
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -104,9 +105,9 @@ class SignalNotifier(private val context: Context) {
         )
     }
 
-    fun buildStatusNotification(snapshot: EngineSnapshot): Notification {
+    fun buildStatusNotification(snapshot: EngineSnapshot, priceOffsetUsd: Double = 0.0): Notification {
         val priceText = snapshot.quote?.let {
-            String.format(Locale.US, "XAUUSD $%.2f (Spd $%.2f)", it.mid, it.spreadPrice)
+            String.format(Locale.US, "XAUUSD $%.2f (Spd $%.2f)", it.mid + priceOffsetUsd, it.spreadPrice)
         } ?: "Menghubungkan feed live XAUUSD…"
         val subtitle = "${snapshot.systemState.shortLabel} · ${snapshot.regime.shortLabel} · ${snapshot.session.label}"
         return NotificationCompat.Builder(context, CHANNEL_STATUS)
@@ -121,18 +122,22 @@ class SignalNotifier(private val context: Context) {
             .build()
     }
 
-    fun updateStatus(snapshot: EngineSnapshot) {
+    fun updateStatus(snapshot: EngineSnapshot, priceOffsetUsd: Double = 0.0) {
         if (!canPostNotifications()) return
-        manager.notify(NOTIFICATION_ID_STATUS, buildStatusNotification(snapshot))
+        manager.notify(NOTIFICATION_ID_STATUS, buildStatusNotification(snapshot, priceOffsetUsd))
     }
 
-    fun notifyNewSignal(signal: TradingSignal) {
+    fun notifyNewSignal(signal: TradingSignal, priceOffsetUsd: Double = 0.0) {
         if (!canPostNotifications()) return
         val title = "SINYAL ${signal.direction.label} XAUUSD · Playbook ${signal.playbook.code}"
         val body = String.format(
             Locale.US,
             "Entry %.2f | SL %.2f | TP1 %.2f | Lot %.2f | Net RR %.2fR",
-            signal.entryPrice, signal.stopLoss, signal.tp1Price, signal.suggestedLots, signal.netRr
+            signal.entryPrice + priceOffsetUsd,
+            signal.stopLoss + priceOffsetUsd,
+            signal.tp1Price + priceOffsetUsd,
+            signal.suggestedLots,
+            signal.netRr
         )
         val notif = NotificationCompat.Builder(context, CHANNEL_SIGNAL)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
@@ -153,7 +158,9 @@ class SignalNotifier(private val context: Context) {
         fourthEngine: com.example.core.PulseVolSignal?,
         fifthEngine: com.example.core.MacroEngineSignal?,
         comparison: DualEngineComparison,
-        sixthEngine: SpectraQuantSignal? = null
+        sixthEngine: SpectraQuantSignal? = null,
+        priceOffsetUsd: Double = 0.0,
+        seventhEngine: VortexMicroSignal? = null
     ) {
         if (!canPostNotifications()) return
         val dir = comparison.direction?.label
@@ -163,25 +170,33 @@ class SignalNotifier(private val context: Context) {
             ?: fourthEngine?.direction?.label
             ?: fifthEngine?.direction?.label
             ?: sixthEngine?.direction?.label
+            ?: seventhEngine?.direction?.label
             ?: return
-        val entry = mainSignal?.entryPrice
+        val rawEntry = mainSignal?.entryPrice
             ?: companion?.takeIf { it.isActionable }?.entryPrice
             ?: thirdEngine?.takeIf { it.isActionable }?.entryPrice
             ?: fourthEngine?.takeIf { it.isActionable }?.entryPrice
-            ?: sixthEngine?.takeIf { it.isActionable }?.entryPrice ?: return
-        val sl = mainSignal?.stopLoss
+            ?: sixthEngine?.takeIf { it.isActionable }?.entryPrice
+            ?: seventhEngine?.takeIf { it.isActionable }?.entryPrice ?: return
+        val rawSl = mainSignal?.stopLoss
             ?: companion?.takeIf { it.isActionable }?.stopLoss
             ?: thirdEngine?.takeIf { it.isActionable }?.stopLoss
             ?: fourthEngine?.takeIf { it.isActionable }?.stopLoss
-            ?: sixthEngine?.takeIf { it.isActionable }?.stopLoss ?: return
-        val tp1 = mainSignal?.tp1Price
+            ?: sixthEngine?.takeIf { it.isActionable }?.stopLoss
+            ?: seventhEngine?.takeIf { it.isActionable }?.stopLoss ?: return
+        val rawTp1 = mainSignal?.tp1Price
             ?: companion?.takeIf { it.isActionable }?.tp1Price
             ?: thirdEngine?.takeIf { it.isActionable }?.tp1Price
             ?: fourthEngine?.takeIf { it.isActionable }?.tp1Price
-            ?: sixthEngine?.takeIf { it.isActionable }?.tp1Price ?: return
+            ?: sixthEngine?.takeIf { it.isActionable }?.tp1Price
+            ?: seventhEngine?.takeIf { it.isActionable }?.tp1Price ?: return
+        val entry = rawEntry + priceOffsetUsd
+        val sl = rawSl + priceOffsetUsd
+        val tp1 = rawTp1 + priceOffsetUsd
 
         val title = when {
-            comparison.isHexaConfluence -> "SEMPURNA MUTLAK 6/6 SEARAH $dir · XAUUSD"
+            comparison.isHeptaConfluence -> "ABSOLUT 7/7 SEARAH $dir · XAUUSD"
+            comparison.isHexaConfluence -> "SEMPURNA MUTLAK 6/${comparison.totalEngines} SEARAH $dir · XAUUSD"
             comparison.isPentaConfluence -> "MUTLAK 5/${comparison.totalEngines} SEARAH $dir · XAUUSD"
             comparison.isQuadConfluence -> "SEMPURNA 4/${comparison.totalEngines} SEARAH $dir · XAUUSD"
             comparison.isTripleConfluence -> "SUPER KUAT 3/${comparison.totalEngines} SEARAH $dir · XAUUSD"
@@ -194,6 +209,7 @@ class SignalNotifier(private val context: Context) {
             fourthEngine?.takeIf { it.isActionable }?.let { add("PULSE-V ${it.convictionPct}%") }
             fifthEngine?.takeIf { it.isActionable }?.let { add("MACRO-X ${it.convictionPct}%") }
             sixthEngine?.takeIf { it.isActionable }?.let { add("SPECTRA-Z ${it.convictionPct}%") }
+            seventhEngine?.takeIf { it.isActionable }?.let { add("VORTEX-M ${it.convictionPct}%") }
         }.joinToString(" + ")
         val body = String.format(
             Locale.US,

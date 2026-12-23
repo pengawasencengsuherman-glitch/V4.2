@@ -61,13 +61,15 @@ object PulseVolEngine {
         nowMs: Long,
         quote: LiveQuote?,
         candlesM15: List<Candle>,
-        candlesH1: List<Candle>
+        candlesH1: List<Candle>,
+        extraCostPerOzUsd: Double = 0.0
     ): PulseVolSignal? {
         if (candlesM15.size < 30) return null
 
         val lastBar = candlesM15.last()
         val entry = quote?.mid ?: lastBar.close
         val spread = quote?.spreadPrice ?: 0.25
+        val totalCostPerOz = spread + extraCostPerOzUsd.coerceAtLeast(0.0)
         val atr14 = max(averageTrueRange(candlesM15, 14), 1.4)
 
         // Pillar 1: TTM Squeeze (Bollinger 20,2.0 vs Keltner 20,1.5)
@@ -118,7 +120,7 @@ object PulseVolEngine {
         val stopLoss = if (direction == ApexDirection.SELL) entry + slDist else entry - slDist
         val tp1Price = if (direction == ApexDirection.SELL) entry - slDist * 1.70 else entry + slDist * 1.70
         val tp2Price = if (direction == ApexDirection.SELL) entry - slDist * 2.60 else entry + slDist * 2.60
-        val netRr = max(0.0, (slDist * 1.70 - spread) / max(slDist + spread, 0.1))
+        val netRr = max(0.0, (slDist * 1.70 - totalCostPerOz) / max(slDist + totalCostPerOz, 0.1))
 
         val summary = when {
             exhaust.isOverextended -> exhaust.reason ?: "PULSE-V menahan entry — tunggu retest."

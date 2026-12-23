@@ -143,13 +143,25 @@ object ZfCoreEngine {
         )
     }
 
-    /** Checks SMT Divergence between XAUUSD and DXY over last 24 bars. */
+    /** Checks SMT Divergence between XAUUSD and DXY aligned strictly by M15 timestamp buckets. */
     fun computeSmtDivergence(xauCandles: List<Candle>, dxyCandles: List<Candle>): SmtDivergenceState {
         if (xauCandles.size < 24 || dxyCandles.size < 24) return SmtDivergenceState.UNAVAILABLE
-        val xRecent = xauCandles.takeLast(10)
-        val xPrior = xauCandles.dropLast(10).takeLast(14)
-        val dRecent = dxyCandles.takeLast(10)
-        val dPrior = dxyCandles.dropLast(10).takeLast(14)
+        val bucketMs = 15L * 60_000L
+        val xByBucket = xauCandles.associateBy { it.timestampMs / bucketMs }
+        val dByBucket = dxyCandles.associateBy { it.timestampMs / bucketMs }
+        val commonBuckets = xByBucket.keys.intersect(dByBucket.keys).sorted()
+        if (commonBuckets.size < 20) return SmtDivergenceState.UNAVAILABLE
+
+        val window = commonBuckets.takeLast(24)
+        val recentCount = (window.size * 10) / 24
+        val priorBuckets = window.dropLast(recentCount.coerceAtLeast(6))
+        val recentBuckets = window.takeLast(recentCount.coerceAtLeast(6))
+        if (priorBuckets.size < 8 || recentBuckets.size < 6) return SmtDivergenceState.UNAVAILABLE
+
+        val xRecent = recentBuckets.mapNotNull { xByBucket[it] }
+        val xPrior = priorBuckets.mapNotNull { xByBucket[it] }
+        val dRecent = recentBuckets.mapNotNull { dByBucket[it] }
+        val dPrior = priorBuckets.mapNotNull { dByBucket[it] }
 
         val xauHH = xRecent.maxOf { it.high } > xPrior.maxOf { it.high }
         val xauLL = xRecent.minOf { it.low } < xPrior.minOf { it.low }

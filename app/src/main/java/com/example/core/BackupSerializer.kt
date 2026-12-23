@@ -37,7 +37,7 @@ object BackupSerializer {
         root.put("baseRiskPct", payload.baseRiskPct.coerceIn(0.1, 5.0))
         root.put("brokerSpreadOffsetUsd", payload.brokerSpreadOffsetUsd.coerceIn(0.0, 2.0))
         root.put("brokerPriceOffsetUsd", payload.brokerPriceOffsetUsd.coerceIn(-5.0, 5.0))
-        root.put("minConfluenceAlerts", payload.minConfluenceAlerts.coerceIn(2, 6))
+        root.put("minConfluenceAlerts", payload.minConfluenceAlerts.coerceIn(2, 7))
 
         val sigArr = JSONArray()
         payload.signals.forEach { s ->
@@ -129,7 +129,7 @@ object BackupSerializer {
                 baseRiskPct = root.optDouble("baseRiskPct", 1.0).coerceIn(0.1, 5.0),
                 brokerSpreadOffsetUsd = root.optDouble("brokerSpreadOffsetUsd", 0.0).coerceIn(0.0, 2.0),
                 brokerPriceOffsetUsd = root.optDouble("brokerPriceOffsetUsd", 0.0).let { if (it.isFinite()) it.coerceIn(-5.0, 5.0) else 0.0 },
-                minConfluenceAlerts = root.optInt("minConfluenceAlerts", 3).coerceIn(2, 6)
+                minConfluenceAlerts = root.optInt("minConfluenceAlerts", 3).coerceIn(2, 7)
             )
         }.getOrNull()
     }
