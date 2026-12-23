@@ -10,7 +10,7 @@ import com.example.core.SignalRecapCalculator
 import com.example.core.SignalStatus
 import com.example.core.SmtDivergenceState
 import com.example.core.TradingSignal
-import com.example.data.ai.PlaceholderAiCompanionRepository
+import com.example.data.ai.OfflineDisciplineEvaluator
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,7 +105,7 @@ class V39RecapTest {
 
     @Test
     fun offlineDisciplineEvaluator_computesRealSummaryWithoutPlaceholderLabels() = runTest {
-        val repo = PlaceholderAiCompanionRepository()
+        val repo = OfflineDisciplineEvaluator()
         assertTrue(repo.isConnected)
         val now = 1_766_400_000_000L
         val signals = listOf(

@@ -21,7 +21,7 @@ import com.example.core.TradingSignal
 import com.example.core.ZfCoreEngine
 import com.example.data.ai.AiCompanionRepository
 import com.example.data.ai.AiInsightResult
-import com.example.data.ai.PlaceholderAiCompanionRepository
+import com.example.data.ai.OfflineDisciplineEvaluator
 import com.example.service.ZuhriSignalService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -45,7 +45,7 @@ enum class NavTab(val label: String) {
 class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as ZuhriApp
     private val repo = app.repository
-    private val aiRepository: AiCompanionRepository = PlaceholderAiCompanionRepository()
+    private val aiRepository: AiCompanionRepository = OfflineDisciplineEvaluator()
 
     val snapshot: StateFlow<EngineSnapshot> = repo.snapshot
     val config: StateFlow<EngineConfig> = repo.configFlow.stateIn(

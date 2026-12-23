@@ -57,6 +57,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -70,7 +72,8 @@ class ZuhriRepository(
     private val marketClient: FreeMarketClient,
     private val database: VaultDatabase,
     private val settingsStore: SettingsStore,
-    private val notifier: SignalNotifier
+    private val notifier: SignalNotifier,
+    private val cacheDir: File? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var engineJob: Job? = null
@@ -170,6 +173,7 @@ class ZuhriRepository(
                 val loadedBe = runCatching { settingsStore.loadBeProtectedKeys() }.getOrDefault(emptySet())
                 beProtectedKeys.clear()
                 beProtectedKeys.addAll(loadedBe)
+                loadWarmupCachesFromDisk()
             }
         }
     }
@@ -287,6 +291,60 @@ class ZuhriRepository(
         }
     }
 
+    private suspend fun loadWarmupCachesFromDisk() = withContext(Dispatchers.IO) {
+        val dir = cacheDir ?: return@withContext
+        val m15 = readCandlesJson(File(dir, "warmup_m15_cache.json"))
+        if (m15.size >= 100) warmupM15Cache = m15
+        val h1 = readCandlesJson(File(dir, "warmup_h1_cache.json"))
+        if (h1.size >= 40) warmupH1Cache = h1
+    }
+
+    private suspend fun saveWarmupCacheToDisk(fileName: String, candles: List<Candle>) = withContext(Dispatchers.IO) {
+        val dir = cacheDir ?: return@withContext
+        runCatching {
+            val arr = JSONArray()
+            candles.forEach { c ->
+                val row = JSONArray()
+                    .put(c.timestampMs)
+                    .put(c.open)
+                    .put(c.high)
+                    .put(c.low)
+                    .put(c.close)
+                    .put(c.volume)
+                arr.put(row)
+            }
+            val tmp = File(dir, "$fileName.tmp")
+            val target = File(dir, fileName)
+            tmp.writeText(arr.toString())
+            if (!tmp.renameTo(target)) {
+                target.writeText(arr.toString())
+                tmp.delete()
+            }
+        }
+    }
+
+    private fun readCandlesJson(file: File): List<Candle> {
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(file.readText())
+            val out = ArrayList<Candle>(arr.length())
+            for (i in 0 until arr.length()) {
+                val r = arr.getJSONArray(i)
+                if (r.length() < 6) continue
+                val ts = r.optLong(0, -1L)
+                val o = r.optDouble(1)
+                val h = r.optDouble(2)
+                val l = r.optDouble(3)
+                val c = r.optDouble(4)
+                val v = r.optDouble(5, 0.0)
+                if (ts > 0L && o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && c > 0.0) {
+                    out.add(Candle(ts, o, h, l, c, v.coerceAtLeast(0.0)))
+                }
+            }
+            out.sortedBy { it.timestampMs }.distinctBy { it.timestampMs }
+        }.getOrDefault(emptyList())
+    }
+
     private suspend fun bootstrapWarmupVault() {
         if (!isBootstrapping.compareAndSet(false, true)) return
         lastWarmupFetchAttemptMs = System.currentTimeMillis()
@@ -300,10 +358,12 @@ class ZuhriRepository(
             }
             if (h1History.size >= 40) {
                 warmupH1Cache = h1History
+                saveWarmupCacheToDisk("warmup_h1_cache.json", h1History)
             }
             if (history.size < 40) return
             if (history.size >= 100) {
                 warmupM15Cache = history
+                saveWarmupCacheToDisk("warmup_m15_cache.json", history)
             }
 
             val needVaultSeed = recomputeMutex.withLock {

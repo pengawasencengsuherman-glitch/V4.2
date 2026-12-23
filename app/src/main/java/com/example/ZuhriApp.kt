@@ -25,6 +25,6 @@ class ZuhriApp : Application() {
         database = VaultDatabase.getInstance(this)
         settingsStore = SettingsStore(this)
         marketClient = FreeMarketClient()
-        repository = ZuhriRepository(marketClient, database, settingsStore, notifier)
+        repository = ZuhriRepository(marketClient, database, settingsStore, notifier, cacheDir = filesDir)
     }
 }

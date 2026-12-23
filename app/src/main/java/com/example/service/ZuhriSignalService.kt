@@ -24,7 +24,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Play-Policy compliant dataSync Foreground Service keeping all 5 orthogonal engines live 24/5,
+ * Play-Policy compliant dataSync Foreground Service keeping all 6 orthogonal engines live 24/5,
  * safely handling Android 14/15/16+ background start limits without ANR or UI loop freeze.
  */
 class ZuhriSignalService : Service() {

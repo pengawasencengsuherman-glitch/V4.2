@@ -580,12 +580,12 @@ fun ControlScreen(
                         val csv = buildCsvExport(signals, auditLogs)
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/csv"
-                            putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.1 - Export Sinyal & Audit Log")
+                            putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.2 - Export Sinyal & Audit Log")
                             putExtra(Intent.EXTRA_TEXT, csv)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         runCatching {
-                            exportContext.startActivity(Intent.createChooser(sendIntent, "Ekspor CSV Zuhri XAU V4.1"))
+                            exportContext.startActivity(Intent.createChooser(sendIntent, "Ekspor CSV Zuhri XAU V4.2"))
                         }
                     },
                     border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),
@@ -606,7 +606,7 @@ fun ControlScreen(
                         } else {
                             confirmResetAdaptive = false
                             onResetAdaptiveAndShadow()
-                            backupFeedback = "Bobot adaptif 5 mesin & statistik Shadow Live direset." to true
+                            backupFeedback = "Bobot adaptif 6 mesin & statistik Shadow Live direset." to true
                         }
                     },
                     border = BorderStroke(1.dp, if (confirmResetAdaptive) CrimsonSell else AmberGate.copy(alpha = 0.65f)),

@@ -28,7 +28,7 @@ data class GlobalSafetyCheck(
 )
 
 /**
- * Shared institutional safety & anti-chasing guards across ALL 5 independent engines.
+ * Shared institutional safety & anti-chasing guards across ALL 6 independent engines.
  */
 object MarketGuards {
 

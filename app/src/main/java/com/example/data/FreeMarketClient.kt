@@ -115,7 +115,7 @@ class FreeMarketClient {
         val start = System.currentTimeMillis()
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Android 14; ZuhriXauV3/4.1)")
+            .header("User-Agent", "Mozilla/5.0 (Android 14; ZuhriXauV3/4.2)")
             .header("Accept", "application/json")
             .build()
         client.newCall(request).execute().use { response ->
@@ -231,7 +231,7 @@ class FreeMarketClient {
         }
     }
 
-    private fun parseSwissquoteBbo(body: String, latencyMs: Long): LiveQuote? {
+    internal fun parseSwissquoteBbo(body: String, latencyMs: Long): LiveQuote? {
         val arr = JSONArray(body)
         if (arr.length() == 0) return null
         val obj = arr.getJSONObject(0)
@@ -265,7 +265,7 @@ class FreeMarketClient {
         )
     }
 
-    private fun parseGoldApi(body: String, latencyMs: Long, fallbackSpread: Double): LiveQuote? {
+    internal fun parseGoldApi(body: String, latencyMs: Long, fallbackSpread: Double): LiveQuote? {
         val obj = JSONObject(body)
         val price = obj.optDouble("price", Double.NaN)
         if (!price.isFinite() || price <= 100.0) return null
@@ -468,7 +468,7 @@ class FreeMarketClient {
         }
     }
 
-    private fun parseYahooCandles(body: String): List<Candle> {
+    internal fun parseYahooCandles(body: String): List<Candle> {
         val root = JSONObject(body)
         val resultArr = root.getJSONObject("chart").optJSONArray("result") ?: return emptyList()
         if (resultArr.length() == 0) return emptyList()

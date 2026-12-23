@@ -165,14 +165,19 @@ fun CalculatorScreen(
                                 val p = snapshot.quote?.mid ?: return@clickable
                                 val atr = maxOf(snapshot.indicators.atrM15 * 1.2, 3.5)
                                 val isSell = (snapshot.activeSignal?.direction ?: snapshot.confluence.direction) == SignalDirection.SELL
-                                hasUserEditedPrice = true
+                                hasUserEditedPrice = false
                                 entryText = String.format(Locale.US, "%.2f", p)
                                 slText = String.format(Locale.US, "%.2f", if (isSell) p + atr else p - atr)
                             }
                             .testTag("use_live_price_button"),
                         contentAlignment = Alignment.Center
                     ) {
-                        StatusPill(text = "Pakai Harga Live", color = IceCyan, bgColor = ElevatedGraphite)
+                        StatusPill(
+                            text = if (hasUserEditedPrice) "Pakai Harga Live" else "Auto Live",
+                            color = if (hasUserEditedPrice) IceCyan else EmeraldBuy,
+                            bgColor = if (hasUserEditedPrice) ElevatedGraphite else EmeraldDim,
+                            showDot = !hasUserEditedPrice
+                        )
                     }
                 }
 
@@ -465,6 +470,23 @@ fun CalculatorScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                    if (backtestReport.spectraSummary.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(ElevatedGraphite)
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = backtestReport.spectraSummary,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                color = IceCyan,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))

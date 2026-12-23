@@ -29,7 +29,7 @@ interface AiCompanionRepository {
  * 100% offline implementation calculating real performance & macro-risk evaluations
  * directly from SignalRecapSummary and live EngineSnapshot data.
  */
-class PlaceholderAiCompanionRepository : AiCompanionRepository {
+class OfflineDisciplineEvaluator : AiCompanionRepository {
     override val isConnected: Boolean = true
 
     override suspend fun reviewPerformance(recap: SignalRecapSummary): AiInsightResult {

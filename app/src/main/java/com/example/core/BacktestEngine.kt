@@ -32,7 +32,8 @@ data class BacktestReport(
     val note: String,
     val walkForwardSummary: String = "",
     val bestHoursWib: String = "—",
-    val worstHoursWib: String = "—"
+    val worstHoursWib: String = "—",
+    val spectraSummary: String = ""
 )
 
 /**
@@ -73,7 +74,11 @@ object BacktestEngine {
         val apexStats = TradeAccumulator("APEX-Q V1")
         val stratStats = TradeAccumulator("STRAT-X V1")
         val pulseStats = TradeAccumulator("PULSE-V V1")
+        val spectraStats = TradeAccumulator("SPECTRA-Z V1")
         val consStats = TradeAccumulator("Konsensus ≥2/3")
+
+        val sortedH1 = candlesH1.sortedBy { it.timestampMs }
+        var h1EndIdx = 0
 
         var isNetR = 0.0
         var isTrades = 0
@@ -89,8 +94,11 @@ object BacktestEngine {
             val m15Slice = candlesM15.subList(max(0, i - 70), i + 1)
             val bar = candlesM15[i]
             val m15CloseMs = bar.timestampMs + M15_MS
-            // Strict zero-lookahead: include only H1 bars already closed at m15CloseMs
-            val h1Slice = candlesH1.filter { it.timestampMs + H1_MS <= m15CloseMs }.takeLast(60)
+            // Strict zero-lookahead O(N+M) pointer: include only H1 bars already closed at m15CloseMs
+            while (h1EndIdx < sortedH1.size && sortedH1[h1EndIdx].timestampMs + H1_MS <= m15CloseMs) {
+                h1EndIdx++
+            }
+            val h1Slice = if (h1EndIdx > 0) sortedH1.subList(max(0, h1EndIdx - 60), h1EndIdx) else emptyList()
             val futureBars = candlesM15.subList(i + 1, min(candlesM15.size, i + 1 + maxBarsToHold))
             if (futureBars.size < 3) break
 
@@ -107,6 +115,7 @@ object BacktestEngine {
             val apex = ApexQuantEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice)
             val strat = StratStructEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice)
             val pulse = PulseVolEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice)
+            val spectra = SpectraQuantEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice)
 
             if (apex != null && apex.isActionable && i > apexStats.busyUntilIdx) {
                 val r = simulateTrade(apex.direction, apex.entryPrice, apex.stopLoss, apex.tp1Price, totalCostUsd, futureBars, false)
@@ -126,6 +135,13 @@ object BacktestEngine {
                 val r = simulateTrade(pulse.direction, pulse.entryPrice, pulse.stopLoss, pulse.tp1Price, totalCostUsd, futureBars, false)
                 val rBe = simulateTrade(pulse.direction, pulse.entryPrice, pulse.stopLoss, pulse.tp1Price, totalCostUsd, futureBars, true)
                 pulseStats.record(r.first, rBe.first, i + r.second)
+                avgCostDragSum += r.third
+                avgCostDragCount++
+            }
+            if (spectra != null && spectra.isActionable && i > spectraStats.busyUntilIdx) {
+                val r = simulateTrade(spectra.direction, spectra.entryPrice, spectra.stopLoss, spectra.tp1Price, totalCostUsd, futureBars, false)
+                val rBe = simulateTrade(spectra.direction, spectra.entryPrice, spectra.stopLoss, spectra.tp1Price, totalCostUsd, futureBars, true)
+                spectraStats.record(r.first, rBe.first, i + r.second)
                 avgCostDragSum += r.third
                 avgCostDragCount++
             }
@@ -190,6 +206,13 @@ object BacktestEngine {
             .joinToString(", ") { String.format(Locale.US, "%02d:00 (%+.1fR)", it.key, it.value.second) }
             .ifBlank { "Belum ada jam negatif" }
 
+        val sp = spectraStats.toRow()
+        val spSummary = String.format(
+            Locale.US,
+            "SPECTRA-Z V1 (fallback M15): %dt (%dW/%dL) · WR %.0f%% · PF %.2f · Net %+.2fR (BE %+.2fR)",
+            sp.totalTrades, sp.wins, sp.losses, sp.winRatePct, sp.profitFactor, sp.totalNetR, sp.beProtectedNetR
+        )
+
         return BacktestReport(
             barsTested = barsTested,
             costDragPerTradeR = avgCostR,
@@ -201,7 +224,8 @@ object BacktestEngine {
             ),
             walkForwardSummary = wfSummary,
             bestHoursWib = bestHours,
-            worstHoursWib = worstHours
+            worstHoursWib = worstHours,
+            spectraSummary = spSummary
         )
     }
 
