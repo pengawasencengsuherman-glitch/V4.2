@@ -58,14 +58,18 @@ class CalibrationV42Test {
     }
 
     @Test
-    fun simpleActionVerdict_usesSevenEngineLabelsConsistently() {
-        assertTrue(SimpleActionVerdict.HEPTA_BUY.headline.contains("7/7"))
-        assertTrue(SimpleActionVerdict.HEPTA_SELL.badge.contains("7/7"))
-        assertTrue(SimpleActionVerdict.HEXA_BUY.headline.contains("6/7"))
-        assertTrue(SimpleActionVerdict.PENTA_BUY.headline.contains("5/7"))
-        assertTrue(SimpleActionVerdict.PENTA_SELL.badge.contains("5/7"))
-        assertTrue(SimpleActionVerdict.QUAD_BUY.headline.contains("4/7"))
-        assertTrue(SimpleActionVerdict.QUAD_SELL.badge.contains("4/7"))
+    fun simpleActionVerdict_usesNineEngineLabelsConsistently() {
+        assertTrue(SimpleActionVerdict.NONA_BUY.headline.contains("9/9"))
+        assertTrue(SimpleActionVerdict.NONA_SELL.badge.contains("9/9"))
+        assertTrue(SimpleActionVerdict.OCTA_BUY.headline.contains("8/9"))
+        assertTrue(SimpleActionVerdict.OCTA_SELL.badge.contains("8/9"))
+        assertTrue(SimpleActionVerdict.HEPTA_BUY.headline.contains("7/9"))
+        assertTrue(SimpleActionVerdict.HEPTA_SELL.badge.contains("7/9"))
+        assertTrue(SimpleActionVerdict.HEXA_BUY.headline.contains("6/9"))
+        assertTrue(SimpleActionVerdict.PENTA_BUY.headline.contains("5/9"))
+        assertTrue(SimpleActionVerdict.PENTA_SELL.badge.contains("5/9"))
+        assertTrue(SimpleActionVerdict.QUAD_BUY.headline.contains("4/9"))
+        assertTrue(SimpleActionVerdict.QUAD_SELL.badge.contains("4/9"))
     }
 
     @Test

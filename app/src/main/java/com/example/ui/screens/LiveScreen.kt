@@ -807,14 +807,18 @@ private fun DualEngineConfluenceCard(
     val macro = snapshot.macroSignal
     val spectra = snapshot.spectraSignal
     val vortex = snapshot.vortexSignal
+    val chrono = snapshot.chronoSignal
+    val relVal = snapshot.relValSignal
+    val isNona = conf.isNonaConfluence
+    val isOcta = conf.isOctaConfluence
     val isHepta = conf.isHeptaConfluence
     val isHexa = conf.isHexaConfluence
     val isPenta = conf.isPentaConfluence
     val isQuad = conf.isQuadConfluence
     val isTriple = conf.isTripleConfluence
     val borderColor = when {
-        (isHepta || isHexa || isPenta) && conf.direction == SignalDirection.BUY -> EmeraldBuy
-        (isHepta || isHexa || isPenta) && conf.direction == SignalDirection.SELL -> CrimsonSell
+        (isNona || isOcta || isHepta || isHexa || isPenta) && conf.direction == SignalDirection.BUY -> EmeraldBuy
+        (isNona || isOcta || isHepta || isHexa || isPenta) && conf.direction == SignalDirection.SELL -> CrimsonSell
         isTriple && conf.direction == SignalDirection.BUY -> EmeraldBuy
         isTriple && conf.direction == SignalDirection.SELL -> CrimsonSell
         conf.status == ConfluenceStatus.CONFLUENCE_BUY -> EmeraldBuy.copy(alpha = 0.85f)
@@ -841,7 +845,9 @@ private fun DualEngineConfluenceCard(
     }
     val dirText = conf.direction?.label ?: ""
     val badgeLabel = when {
-        isHepta -> "7/7 $dirText · ${conf.weightedConfidencePct}%".trim()
+        isNona -> "9/9 $dirText · ${conf.weightedConfidencePct}%".trim()
+        isOcta -> "8/${conf.totalEngines} $dirText · ${conf.weightedConfidencePct}%".trim()
+        isHepta -> "7/${conf.totalEngines} $dirText · ${conf.weightedConfidencePct}%".trim()
         isHexa -> "6/${conf.totalEngines} $dirText · ${conf.weightedConfidencePct}%".trim()
         isPenta -> "5/${conf.totalEngines} $dirText · ${conf.weightedConfidencePct}%".trim()
         isQuad -> "4/${conf.totalEngines} $dirText · ${conf.weightedConfidencePct}%".trim()
@@ -855,8 +861,8 @@ private fun DualEngineConfluenceCard(
             .clickable { onOpenEngineTab() }
             .testTag("dual_engine_confluence_card"),
         shape = RoundedCornerShape(14.dp),
-        color = if (conf.isStrongConfluence) badgeBg.copy(alpha = if (isHepta) 0.96f else if (isHexa) 0.90f else if (isPenta) 0.84f else if (isQuad) 0.72f else if (isTriple) 0.58f else 0.42f) else CarbonSurface,
-        border = BorderStroke(if (isHepta || isHexa || isPenta) 3.dp else if (isQuad) 2.5.dp else if (isTriple) 2.dp else if (conf.isStrongConfluence) 1.5.dp else 1.dp, borderColor)
+        color = if (conf.isStrongConfluence) badgeBg.copy(alpha = if (isNona || isOcta) 0.98f else if (isHepta) 0.94f else if (isHexa) 0.88f else if (isPenta) 0.82f else if (isQuad) 0.72f else if (isTriple) 0.58f else 0.42f) else CarbonSurface,
+        border = BorderStroke(if (isNona || isOcta || isHepta || isHexa || isPenta) 3.dp else if (isQuad) 2.5.dp else if (isTriple) 2.dp else if (conf.isStrongConfluence) 1.5.dp else 1.dp, borderColor)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -865,7 +871,7 @@ private fun DualEngineConfluenceCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "KOMPARASI 7 MESIN ORTOGONAL",
+                    text = "KOMPARASI 9 MESIN (6 KELUARGA)",
                     style = MaterialTheme.typography.labelLarge,
                     color = if (conf.isStrongConfluence) ChampagneGold else InkSecondary
                 )
@@ -1013,6 +1019,85 @@ private fun DualEngineConfluenceCard(
                 subtext = vortex?.let { "Skor ${it.convictionPct}% · ${it.orderBlockState} · VR ${String.format(Locale.US, "%.2f", it.varianceRatio)}" } ?: "Memuat…",
                 modifier = Modifier.fillMaxWidth()
             )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MetricCell(
+                    label = "CHRONO-F V1 (SESI/FIX)",
+                    value = chrono?.let {
+                        when {
+                            !it.isPrimeWindow -> "SIAGA"
+                            it.isActionable -> it.direction.label
+                            else -> "NETRAL"
+                        }
+                    } ?: "—",
+                    valueColor = when {
+                        chrono == null || !chrono.isPrimeWindow -> InkSecondary
+                        chrono.direction == ApexDirection.BUY && chrono.isActionable -> EmeraldBuy
+                        chrono.direction == ApexDirection.SELL && chrono.isActionable -> CrimsonSell
+                        else -> InkSecondary
+                    },
+                    subtext = chrono?.let {
+                        if (!it.isPrimeWindow) it.windowLabel
+                        else "Skor ${it.convictionPct}% · ${it.asianSweepState}"
+                    } ?: "Memuat…",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricCell(
+                    label = "RELVAL-G V1 (RELVAL)",
+                    value = relVal?.let {
+                        when {
+                            it.onlineInputs < 2 -> "OFFLINE"
+                            it.isActionable -> it.direction.label
+                            else -> "NETRAL"
+                        }
+                    } ?: "—",
+                    valueColor = when {
+                        relVal == null || relVal.onlineInputs < 2 -> InkSecondary
+                        relVal.direction == ApexDirection.BUY && relVal.isActionable -> EmeraldBuy
+                        relVal.direction == ApexDirection.SELL && relVal.isActionable -> CrimsonSell
+                        else -> InkSecondary
+                    },
+                    subtext = relVal?.let {
+                        if (it.onlineInputs < 2) "${it.onlineInputs}/4 feed aktif"
+                        else "Skor ${it.convictionPct}% · ${it.onlineInputs}/4 aset"
+                    } ?: "Memuat…",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (conf.familyCount > 0 || conf.calibratedEdgeScore > 0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ElevatedGraphite)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (conf.sameFamilyDampened) {
+                            "Diversitas: ${conf.familyCount}/${conf.totalFamilies} keluarga (redaman 0.75×)"
+                        } else {
+                            "Diversitas: ${conf.familyCount}/${conf.totalFamilies} keluarga strategi"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (conf.sameFamilyDampened) AmberGate else IceCyan
+                    )
+                    Text(
+                        text = "Edge ${conf.calibratedEdgeScore}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                        color = if (conf.calibratedEdgeScore >= 60) EmeraldBuy else BullionGold,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -1256,6 +1341,84 @@ private fun DualEngineConfluenceCard(
                 }
             }
 
+            if (chrono != null && chrono.factors.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text("CHRONO-F (SWP · FIX · ORB · DRF · LIQ)", style = MaterialTheme.typography.labelSmall, color = InkTertiary)
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    chrono.factors.forEach { f ->
+                        val fc = when {
+                            f.vote > 0 -> EmeraldBuy
+                            f.vote < 0 -> CrimsonSell
+                            else -> InkTertiary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(fc.copy(alpha = 0.14f))
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = when (f.id) {
+                                    "asia_sweep" -> "SWP"
+                                    "fix_window" -> "FIX"
+                                    "orb" -> "ORB"
+                                    "sess_drift" -> "DRF"
+                                    else -> "LIQ"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                color = fc,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (relVal != null && relVal.factors.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text("RELVAL-G (GSR · ALP · 10Y · BAS · DSP)", style = MaterialTheme.typography.labelSmall, color = InkTertiary)
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    relVal.factors.forEach { f ->
+                        val fc = when {
+                            f.vote > 0 -> EmeraldBuy
+                            f.vote < 0 -> CrimsonSell
+                            else -> InkTertiary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(fc.copy(alpha = 0.14f))
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = when (f.id) {
+                                    "gsr_rel" -> "GSR"
+                                    "dxy_alpha" -> "ALP"
+                                    "yield_el" -> "10Y"
+                                    "basis_z" -> "BAS"
+                                    else -> "DSP"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                color = fc,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Shadow Live: ${snapshot.shadowSummary}",
@@ -1281,6 +1444,10 @@ private fun SimpleVerdictCard(
     var showGuide by rememberSaveable { mutableStateOf(false) }
 
     val (accent, accentBg, icon) = when (state.verdict) {
+        SimpleActionVerdict.NONA_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.AutoMirrored.Rounded.TrendingUp)
+        SimpleActionVerdict.NONA_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.AutoMirrored.Rounded.TrendingDown)
+        SimpleActionVerdict.OCTA_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.AutoMirrored.Rounded.TrendingUp)
+        SimpleActionVerdict.OCTA_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.AutoMirrored.Rounded.TrendingDown)
         SimpleActionVerdict.HEPTA_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.AutoMirrored.Rounded.TrendingUp)
         SimpleActionVerdict.HEPTA_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.AutoMirrored.Rounded.TrendingDown)
         SimpleActionVerdict.HEXA_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.AutoMirrored.Rounded.TrendingUp)
@@ -1299,7 +1466,11 @@ private fun SimpleVerdictCard(
         SimpleActionVerdict.WAIT -> Triple(BullionGold, GoldContainer.copy(alpha = 0.7f), Icons.Rounded.HourglassTop)
     }
 
-    val isPenta = state.verdict == SimpleActionVerdict.HEPTA_BUY ||
+    val isPenta = state.verdict == SimpleActionVerdict.NONA_BUY ||
+        state.verdict == SimpleActionVerdict.NONA_SELL ||
+        state.verdict == SimpleActionVerdict.OCTA_BUY ||
+        state.verdict == SimpleActionVerdict.OCTA_SELL ||
+        state.verdict == SimpleActionVerdict.HEPTA_BUY ||
         state.verdict == SimpleActionVerdict.HEPTA_SELL ||
         state.verdict == SimpleActionVerdict.HEXA_BUY ||
         state.verdict == SimpleActionVerdict.HEXA_SELL ||
@@ -1544,7 +1715,7 @@ private fun SimpleVerdictCard(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    GuideStepRow("1", "Lihat Judul Utama", "7/7 ABSOLUT, 6/7 & 5/7 MUTLAK = Teknikal + Makro + M5 + Mikro sepakat (terkuat!). 4/7 = sempurna. 2–3 = kuat searah. 1 = setengah lot. TUNGGU / KONFLIK = jangan entry.")
+                    GuideStepRow("1", "Lihat Judul Utama", "9/9 ABSOLUT, 8/9 & 7/9 MUTLAK = Seluruh 6 keluarga strategi sepakat (terkuat!). 5–6/9 = mutlak. 4/9 = sempurna. 2–3 = kuat searah (redaman 0.75× bila 1 keluarga saja). 1 = setengah lot. TUNGGU / KONFLIK = jangan entry.")
                     GuideStepRow("2", "Pasang 3 Angka Wajib", "Salin ENTRY, SL WAJIB, dan TP1. Saat TP1 tercapai, ambil 50% profit lalu geser SL ke BE (modal aman).")
                     GuideStepRow("3", "Patuhi LOT & Kalibrasi", "Pakai angka LOT agar risiko tetap terkendali. Harga candle sudah dikalibrasi otomatis ke Spot (${if (kotlin.math.abs(basisOffsetUsd) > 0.05) String.format(Locale.US, "%+.2f", basisOffsetUsd) else "$0.00"}).")
                 }

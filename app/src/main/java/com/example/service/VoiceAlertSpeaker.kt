@@ -81,7 +81,9 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
     ) {
         val dirWord = if (direction == SignalDirection.BUY) "BUY" else "SELL"
         val idText = when {
-            agreementCount >= 7 -> "Perhatian. Sinyal absolut XAUUSD searah $dirWord. Seluruh 7 mesin independen, makro, dan mikrostruktur sepakat $dirWord."
+            agreementCount >= 9 -> "Perhatian. Sinyal absolut sembilan dari sembilan XAUUSD searah $dirWord. Seluruh 9 mesin dan 6 keluarga strategi sepakat $dirWord."
+            agreementCount >= 8 -> "Perhatian. Sinyal mutlak XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat $dirWord."
+            agreementCount >= 7 -> "Perhatian. Sinyal mutlak XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin independen sepakat $dirWord."
             agreementCount >= 6 -> "Perhatian. Sinyal sempurna mutlak XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat $dirWord."
             agreementCount >= 5 -> "Perhatian. Sinyal mutlak XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat $dirWord."
             agreementCount >= 4 -> "Perhatian. Sinyal sempurna XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat $dirWord."
@@ -89,7 +91,9 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
             else -> "Perhatian. Sinyal XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat."
         }
         val enText = when {
-            agreementCount >= 7 -> "Absolute hepta alert. All 7 independent technical, macro, and microstructure engines aligned XAUUSD $dirWord."
+            agreementCount >= 9 -> "Absolute nona alert. All 9 independent engines across 6 strategy families aligned XAUUSD $dirWord."
+            agreementCount >= 8 -> "Maximum octa alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
+            agreementCount >= 7 -> "Maximum hepta alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
             agreementCount >= 6 -> "Maximum hexa alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
             agreementCount >= 5 -> "Maximum alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
             agreementCount >= 4 -> "Perfect alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."

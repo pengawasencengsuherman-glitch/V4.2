@@ -633,6 +633,154 @@ fun EngineScreen(snapshot: EngineSnapshot) {
             }
         }
 
+        // 3h. Eighth Independent Engine (CHRONO-F V1 — Session / LBMA Fix / Asian Sweep)
+        item {
+            val chrono = snapshot.chronoSignal
+            TerminalCard(
+                borderColor = when {
+                    chrono?.isPrimeWindow == true && chrono.direction == com.example.core.ApexDirection.BUY -> EmeraldBuy.copy(alpha = 0.55f)
+                    chrono?.isPrimeWindow == true && chrono.direction == com.example.core.ApexDirection.SELL -> CrimsonSell.copy(alpha = 0.55f)
+                    else -> HairlineBorder
+                }
+            ) {
+                SectionHeader(
+                    title = "Pendamping CHRONO-F V1 (Sesi/Fix)",
+                    badge = chrono?.let {
+                        if (!it.isPrimeWindow) "SIAGA · ${it.windowLabel}"
+                        else "${it.direction.label} ${it.convictionPct}%"
+                    } ?: "MEMUAT",
+                    badgeColor = when {
+                        chrono == null || !chrono.isPrimeWindow -> InkSecondary
+                        chrono.direction == com.example.core.ApexDirection.BUY -> EmeraldBuy
+                        chrono.direction == com.example.core.ApexDirection.SELL -> CrimsonSell
+                        else -> BullionGold
+                    }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Mesin ortogonal ke-8 (O(N), 0 HTTP ekstra): Sweep & Reclaim Range Asia, arus LBMA AM/PM Fix, Opening Range Breakout (ORB), drift vs tengah Asia, & guard jam likuiditas DST-aware.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkTertiary
+                )
+                if (chrono != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        chrono.factors.forEach { f ->
+                            val fc = when {
+                                f.vote > 0 -> EmeraldBuy
+                                f.vote < 0 -> CrimsonSell
+                                else -> InkSecondary
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(fc.copy(alpha = 0.12f))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(f.name, style = MaterialTheme.typography.bodySmall, color = InkPrimary, fontWeight = FontWeight.Medium)
+                                    Text(f.readout, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont), color = InkSecondary)
+                                }
+                                StatusPill(
+                                    text = when {
+                                        f.vote > 0 -> "BULL"
+                                        f.vote < 0 -> "BEAR"
+                                        else -> "NETRAL"
+                                    },
+                                    color = fc,
+                                    bgColor = fc.copy(alpha = 0.18f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        MetricCell("ENTRY", String.format(Locale.US, "%.2f", chrono.entryPrice), Modifier.weight(1f), InkPrimary)
+                        MetricCell("SL (1.45 ATR)", String.format(Locale.US, "%.2f", chrono.stopLoss), Modifier.weight(1f), CrimsonSell)
+                        MetricCell("TP1 (NET ${String.format(Locale.US, "%.1f", chrono.netRr)}R)", String.format(Locale.US, "%.2f", chrono.tp1Price), Modifier.weight(1f), EmeraldBuy)
+                    }
+                }
+            }
+        }
+
+        // 3i. Ninth Independent Engine (RELVAL-G V1 — Cross-Asset Relative Value)
+        item {
+            val relVal = snapshot.relValSignal
+            TerminalCard(
+                borderColor = when {
+                    relVal != null && relVal.onlineInputs >= 2 && relVal.direction == com.example.core.ApexDirection.BUY -> EmeraldBuy.copy(alpha = 0.55f)
+                    relVal != null && relVal.onlineInputs >= 2 && relVal.direction == com.example.core.ApexDirection.SELL -> CrimsonSell.copy(alpha = 0.55f)
+                    else -> HairlineBorder
+                }
+            ) {
+                SectionHeader(
+                    title = "Pendamping RELVAL-G V1 (RelVal)",
+                    badge = relVal?.let {
+                        if (it.onlineInputs < 2) "OFFLINE (${it.onlineInputs}/4)"
+                        else "${it.direction.label} ${it.convictionPct}%"
+                    } ?: "MEMUAT",
+                    badgeColor = when {
+                        relVal == null || relVal.onlineInputs < 2 -> InkSecondary
+                        relVal.direction == com.example.core.ApexDirection.BUY -> EmeraldBuy
+                        relVal.direction == com.example.core.ApexDirection.SELL -> CrimsonSell
+                        else -> IceCyan
+                    }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Mesin ortogonal ke-9 (0 HTTP ekstra, jujur offline jika <2 feed): spread GSR (XAG vs XAU), alpha residual beta DXY sinkron M15, elastisitas yield US10Y/safe-haven, basis Spot vs GC=F, & guard dispersi.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkTertiary
+                )
+                if (relVal != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        relVal.factors.forEach { f ->
+                            val fc = when {
+                                f.vote > 0 -> EmeraldBuy
+                                f.vote < 0 -> CrimsonSell
+                                else -> InkSecondary
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(fc.copy(alpha = 0.12f))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(f.name, style = MaterialTheme.typography.bodySmall, color = InkPrimary, fontWeight = FontWeight.Medium)
+                                    Text(f.readout, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont), color = InkSecondary)
+                                }
+                                StatusPill(
+                                    text = when {
+                                        f.vote > 0 -> "BULL"
+                                        f.vote < 0 -> "BEAR"
+                                        else -> "NETRAL"
+                                    },
+                                    color = fc,
+                                    bgColor = fc.copy(alpha = 0.18f)
+                                )
+                            }
+                        }
+                    }
+                    if (relVal.onlineInputs >= 2 && relVal.entryPrice > 0.0) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            MetricCell("ENTRY", String.format(Locale.US, "%.2f", relVal.entryPrice), Modifier.weight(1f), InkPrimary)
+                            MetricCell("SL (1.6 ATR)", String.format(Locale.US, "%.2f", relVal.stopLoss), Modifier.weight(1f), CrimsonSell)
+                            MetricCell("TP1 (NET ${String.format(Locale.US, "%.1f", relVal.netRr)}R)", String.format(Locale.US, "%.2f", relVal.tp1Price), Modifier.weight(1f), EmeraldBuy)
+                        }
+                    }
+                }
+            }
+        }
+
         // 4. Execution Realism Gate Checklist (7 gates)
         item {
             TerminalCard {

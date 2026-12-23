@@ -201,8 +201,8 @@ fun ControlScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingToggleRow(
-                    title = "Notifikasi Khusus Konfluensi ${config.minConfluenceAlerts}/7 – 7/7",
-                    subtitle = "Pola getar khusus saat minimal ${config.minConfluenceAlerts} dari 7 mesin (ZF-Core, APEX-Q, STRAT-X, PULSE-V, MACRO-X, SPECTRA-Z, VORTEX-M) searah.",
+                    title = "Notifikasi Khusus Konfluensi ${config.minConfluenceAlerts}/9 – 9/9",
+                    subtitle = "Pola getar khusus saat minimal ${config.minConfluenceAlerts} dari 9 mesin (6 keluarga strategi: ZF-Core, APEX-Q, STRAT-X, PULSE-V, MACRO-X, SPECTRA-Z, VORTEX-M, CHRONO-F, RELVAL-G) searah.",
                     checked = config.notifyOnConfluence,
                     testTag = "confluence_notif_toggle_switch",
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(notifyOnConfluence = enabled) } }
@@ -210,29 +210,33 @@ fun ControlScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingToggleRow(
                     title = "Suara Sinyal Searah (BUY / SELL)",
-                    subtitle = "Pengumuman suara otomatis saat ${config.minConfluenceAlerts}/7 s/d 7/7 mesin valid searah (offline, tanpa API key).",
+                    subtitle = "Pengumuman suara otomatis saat ${config.minConfluenceAlerts}/9 s/d 9/9 mesin valid searah (offline, tanpa API key).",
                     checked = config.voiceAlertOnConfluence,
                     testTag = "voice_alert_toggle_switch",
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(voiceAlertOnConfluence = enabled) } }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Minimal Mesin Searah untuk Alert (aktif: ${config.minConfluenceAlerts}/7)",
+                    text = "Minimal Mesin Searah untuk Alert (aktif: ${config.minConfluenceAlerts}/9)",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkTertiary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf(2, 3, 4, 5, 6, 7).forEach { minReq ->
-                        val selected = config.minConfluenceAlerts.coerceIn(2, 7) == minReq
-                        BrokerChip(
-                            label = if (minReq == 3) "$minReq/7★" else "$minReq/7",
-                            selected = selected,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("min_confluence_chip_$minReq")
-                        ) {
-                            onUpdateConfig { it.copy(minConfluenceAlerts = minReq) }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(listOf(2, 3, 4, 5), listOf(6, 7, 8, 9)).forEach { rowValues ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                            rowValues.forEach { minReq ->
+                                val selected = config.minConfluenceAlerts.coerceIn(2, 9) == minReq
+                                BrokerChip(
+                                    label = if (minReq == 3) "$minReq/9★" else "$minReq/9",
+                                    selected = selected,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("min_confluence_chip_$minReq")
+                                ) {
+                                    onUpdateConfig { it.copy(minConfluenceAlerts = minReq) }
+                                }
+                            }
                         }
                     }
                 }
@@ -655,7 +659,7 @@ fun ControlScreen(
                         } else {
                             confirmResetAdaptive = false
                             onResetAdaptiveAndShadow()
-                            backupFeedback = "Bobot adaptif 7 mesin & statistik Shadow Live direset." to true
+                            backupFeedback = "Bobot adaptif 9 mesin & statistik Shadow Live direset." to true
                         }
                     },
                     border = BorderStroke(1.dp, if (confirmResetAdaptive) CrimsonSell else AmberGate.copy(alpha = 0.65f)),

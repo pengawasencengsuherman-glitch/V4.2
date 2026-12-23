@@ -77,7 +77,8 @@ object BacktestEngine {
         val pulseStats = TradeAccumulator("PULSE-V V1")
         val spectraStats = TradeAccumulator("SPECTRA-Z V1")
         val vortexStats = TradeAccumulator("VORTEX-M V1")
-        val consStats = TradeAccumulator("Konsensus ≥2/5")
+        val chronoStats = TradeAccumulator("CHRONO-F V1")
+        val consStats = TradeAccumulator("Konsensus ≥2/6")
 
         val sortedH1 = candlesH1.sortedBy { it.timestampMs }.distinctBy { it.timestampMs }
         var h1EndIdx = 0
@@ -126,6 +127,7 @@ object BacktestEngine {
             val pulse = PulseVolEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice, extraCostPerOz)
             val spectra = SpectraQuantEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice, extraCostPerOzUsd = extraCostPerOz)
             val vortex = VortexMicroEngine.evaluate(bar.timestampMs, quote, m15Slice, extraCostPerOz)
+            val chrono = ChronoFixEngine.evaluate(bar.timestampMs, quote, m15Slice, extraCostPerOzUsd = extraCostPerOz)
 
             if (apex != null && apex.isActionable && i > apexStats.busyUntilIdx) {
                 val r = simulateTrade(apex.direction, apex.entryPrice, apex.stopLoss, apex.tp1Price, barTotalCostUsd, futureBars, false)
@@ -162,6 +164,13 @@ object BacktestEngine {
                 avgCostDragSum += r.third
                 avgCostDragCount++
             }
+            if (chrono != null && chrono.isActionable && i > chronoStats.busyUntilIdx) {
+                val r = simulateTrade(chrono.direction, chrono.entryPrice, chrono.stopLoss, chrono.tp1Price, barTotalCostUsd, futureBars, false)
+                val rBe = simulateTrade(chrono.direction, chrono.entryPrice, chrono.stopLoss, chrono.tp1Price, barTotalCostUsd, futureBars, true)
+                chronoStats.record(r.first, rBe.first, i + r.second)
+                avgCostDragSum += r.third
+                avgCostDragCount++
+            }
 
             if (i > consStats.busyUntilIdx) {
                 val activeDirs = listOfNotNull(
@@ -169,7 +178,8 @@ object BacktestEngine {
                     strat?.takeIf { it.isActionable }?.direction,
                     pulse?.takeIf { it.isActionable }?.direction,
                     spectra?.takeIf { it.isActionable }?.direction,
-                    vortex?.takeIf { it.isActionable }?.direction
+                    vortex?.takeIf { it.isActionable }?.direction,
+                    chrono?.takeIf { it.isActionable }?.direction
                 )
                 val buys = activeDirs.count { it == ApexDirection.BUY }
                 val sells = activeDirs.count { it == ApexDirection.SELL }
@@ -185,6 +195,7 @@ object BacktestEngine {
                         pulse?.isActionable == true && pulse.direction == dir -> Triple(pulse.entryPrice, pulse.stopLoss, pulse.tp1Price)
                         spectra?.isActionable == true && spectra.direction == dir -> Triple(spectra.entryPrice, spectra.stopLoss, spectra.tp1Price)
                         vortex?.isActionable == true && vortex.direction == dir -> Triple(vortex.entryPrice, vortex.stopLoss, vortex.tp1Price)
+                        chrono?.isActionable == true && chrono.direction == dir -> Triple(chrono.entryPrice, chrono.stopLoss, chrono.tp1Price)
                         else -> null
                     }
                     if (ref != null) {
@@ -213,6 +224,7 @@ object BacktestEngine {
             pulseStats.toRow(),
             spectraStats.toRow(),
             vortexStats.toRow(),
+            chronoStats.toRow(),
             consStats.toRow()
         )
         val avgCostR = if (avgCostDragCount > 0) avgCostDragSum / avgCostDragCount else 0.08
@@ -247,7 +259,7 @@ object BacktestEngine {
             rows = rows,
             note = String.format(
                 Locale.US,
-                "Uji konservatif %d bar M15 bebas lookahead H1 (SL duluan, spread 1.8× saat rollover UTC 21–22, biaya dasar $%.2f/oz). Konsensus ≥2/5 mencakup APEX-Q, STRAT-X, PULSE-V, SPECTRA-Z & VORTEX-M.",
+                "Uji konservatif %d bar M15 bebas lookahead H1 (SL duluan, spread 1.8× saat rollover UTC 21–22, biaya dasar $%.2f/oz). Konsensus ≥2/6 mencakup APEX-Q, STRAT-X, PULSE-V, SPECTRA-Z, VORTEX-M & CHRONO-F. (RELVAL-G & MACRO-X khusus live karena butuh feed lintas aset real-time.)",
                 barsTested, totalCostUsd
             ),
             walkForwardSummary = wfSummary,

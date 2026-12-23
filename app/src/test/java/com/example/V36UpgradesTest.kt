@@ -275,7 +275,7 @@ class V36UpgradesTest {
             commissionPerOzUsd = 0.07
         )
         assertTrue(report.barsTested > 50)
-        assertEquals(6, report.rows.size)
+        assertEquals(7, report.rows.size)
         report.rows.forEach { row ->
             assertFalse(row.winRatePct.isNaN())
             assertFalse(row.profitFactor.isNaN())

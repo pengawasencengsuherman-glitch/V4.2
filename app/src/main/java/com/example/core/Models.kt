@@ -341,6 +341,8 @@ data class EngineSnapshot(
     val macroSignal: MacroEngineSignal? = null,
     val spectraSignal: SpectraQuantSignal? = null,
     val vortexSignal: VortexMicroSignal? = null,
+    val chronoSignal: ChronoFixSignal? = null,
+    val relValSignal: RelValSpreadSignal? = null,
     val globalSafety: GlobalSafetyCheck = GlobalSafetyCheck(true, null),
     val pullbackZone: PullbackEntryZone? = null,
     val keyLevels: KeyPriceLevels? = null,

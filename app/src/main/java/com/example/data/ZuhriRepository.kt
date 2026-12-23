@@ -9,6 +9,7 @@ import com.example.core.BadTickFilter
 import com.example.core.BasisCalibrator
 import com.example.core.Candle
 import com.example.core.ChartTimeframe
+import com.example.core.ChronoFixEngine
 import com.example.core.DualEngineConfluence
 import com.example.core.EngineConfig
 import com.example.core.EnginePerfStat
@@ -25,6 +26,7 @@ import com.example.core.MarketSessionClock
 import com.example.core.OutcomeAccounting
 import com.example.core.PersistedRuntimeState
 import com.example.core.PulseVolEngine
+import com.example.core.RelValSpreadEngine
 import com.example.core.RuntimeStateCodec
 import com.example.core.ShadowPositionRecord
 import com.example.core.SignalAutoResolver
@@ -128,6 +130,9 @@ class ZuhriRepository(
     private var cachedMacroSignal: com.example.core.MacroEngineSignal? = null
     private var cachedSpectraSignal: com.example.core.SpectraQuantSignal? = null
     private var cachedVortexSignal: com.example.core.VortexMicroSignal? = null
+    private var cachedChronoSignal: com.example.core.ChronoFixSignal? = null
+    private var cachedRelValSignal: com.example.core.RelValSpreadSignal? = null
+    private var lastEngineEvalBasisOffset = 0.0
     private var lastEngineEvalMacroTs = 0L
 
     @Volatile
@@ -889,7 +894,10 @@ class ZuhriRepository(
             val shouldEvalCompanions = lastEngineEvalBarTs == 0L ||
                 isNewM15Bar ||
                 cachedVortexSignal == null ||
+                cachedChronoSignal == null ||
+                cachedRelValSignal == null ||
                 freshMacro.updatedAtMs != lastEngineEvalMacroTs ||
+                abs(calM15.offsetUsd - lastEngineEvalBasisOffset) >= 0.50 ||
                 abs(currentMid - lastEngineEvalMid) >= 0.25 ||
                 (nowMs - lastEngineEvalAtMs) >= 8_000L
 
@@ -948,11 +956,33 @@ class ZuhriRepository(
                     extraCostPerOzUsd = extraCostPerOz
                 ).also { cachedVortexSignal = it }
             } else cachedVortexSignal
+            val chronoSignal = if (shouldEvalCompanions) {
+                ChronoFixEngine.evaluate(
+                    nowMs = nowMs,
+                    quote = quoteForEngines,
+                    candlesM15 = evalM15,
+                    asianHigh = computedKeyLevels?.asianHigh ?: 0.0,
+                    asianLow = computedKeyLevels?.asianLow ?: 0.0,
+                    extraCostPerOzUsd = extraCostPerOz
+                ).also { cachedChronoSignal = it }
+            } else cachedChronoSignal
+            val relValSignal = if (shouldEvalCompanions || cachedRelValSignal == null) {
+                RelValSpreadEngine.evaluate(
+                    nowMs = nowMs,
+                    quote = quoteForEngines,
+                    candlesM15 = evalM15,
+                    macro = freshMacro,
+                    basisOffsetUsd = calM15.offsetUsd,
+                    basisAnomalySkipped = calM15.wasSkippedAnomaly,
+                    extraCostPerOzUsd = extraCostPerOz
+                ).also { cachedRelValSignal = it }
+            } else cachedRelValSignal!!
             if (shouldEvalCompanions) {
                 lastEngineEvalAtMs = nowMs
                 lastEngineEvalMid = currentMid
                 lastEngineEvalBarTs = lastBarTs
                 lastEngineEvalMacroTs = freshMacro.updatedAtMs
+                lastEngineEvalBasisOffset = calM15.offsetUsd
             }
 
             val globalSafety = MarketGuards.evaluateGlobalAlertSafety(
@@ -975,7 +1005,9 @@ class ZuhriRepository(
                 regime = activeRegime,
                 adaptiveMultipliers = adaptiveMultipliers,
                 sixthEngine = spectraSignal,
-                seventhEngine = vortexSignal
+                seventhEngine = vortexSignal,
+                eighthEngine = chronoSignal,
+                ninthEngine = relValSignal
             )
 
             val refDir = confluence.direction ?: activeSig?.direction
@@ -985,18 +1017,24 @@ class ZuhriRepository(
                 ?: pulseSignal?.takeIf { it.isActionable }?.entryPrice
                 ?: spectraSignal?.takeIf { it.isActionable }?.entryPrice
                 ?: vortexSignal?.takeIf { it.isActionable }?.entryPrice
+                ?: chronoSignal?.takeIf { it.isActionable }?.entryPrice
+                ?: relValSignal.takeIf { it.isActionable }?.entryPrice
             val refSl = activeSig?.stopLoss
                 ?: apexSignal?.takeIf { it.isActionable }?.stopLoss
                 ?: stratSignal?.takeIf { it.isActionable }?.stopLoss
                 ?: pulseSignal?.takeIf { it.isActionable }?.stopLoss
                 ?: spectraSignal?.takeIf { it.isActionable }?.stopLoss
                 ?: vortexSignal?.takeIf { it.isActionable }?.stopLoss
+                ?: chronoSignal?.takeIf { it.isActionable }?.stopLoss
+                ?: relValSignal.takeIf { it.isActionable }?.stopLoss
             val refTp1 = activeSig?.tp1Price
                 ?: apexSignal?.takeIf { it.isActionable }?.tp1Price
                 ?: stratSignal?.takeIf { it.isActionable }?.tp1Price
                 ?: pulseSignal?.takeIf { it.isActionable }?.tp1Price
                 ?: spectraSignal?.takeIf { it.isActionable }?.tp1Price
                 ?: vortexSignal?.takeIf { it.isActionable }?.tp1Price
+                ?: chronoSignal?.takeIf { it.isActionable }?.tp1Price
+                ?: relValSignal.takeIf { it.isActionable }?.tp1Price
 
             val pullbackZone = if (refDir != null && refEntry != null && refSl != null) {
                 MarketGuards.buildPullbackZone(refDir, refEntry, refSl, atrM15)
@@ -1009,7 +1047,7 @@ class ZuhriRepository(
             )
 
             val pairKey = confluence.pairIdempotencyKey
-            val minReq = config.minConfluenceAlerts.coerceIn(2, 7)
+            val minReq = config.minConfluenceAlerts.coerceIn(2, 9)
             val dirCooldownPassed = confluence.direction != lastConfluenceAlertDir ||
                 (nowMs - lastConfluenceAlertAtMs) >= 10L * 60_000L
             var runtimeDirty = isNewM15Bar
@@ -1027,7 +1065,9 @@ class ZuhriRepository(
                 logAudit(
                     "CONFLUENCE",
                     when {
-                        confluence.isHeptaConfluence -> "ABSOLUT 7/7 · ${confluence.direction?.label}"
+                        confluence.isNonaConfluence -> "ABSOLUT 9/9 · ${confluence.direction?.label}"
+                        confluence.isOctaConfluence -> "MUTLAK 8/${confluence.totalEngines} · ${confluence.direction?.label}"
+                        confluence.isHeptaConfluence -> "ABSOLUT 7/${confluence.totalEngines} · ${confluence.direction?.label}"
                         confluence.isHexaConfluence -> "MUTLAK 6/${confluence.totalEngines} · ${confluence.direction?.label}"
                         confluence.isPentaConfluence -> "MUTLAK 5/${confluence.totalEngines} · ${confluence.direction?.label}"
                         confluence.isQuadConfluence -> "SEMPURNA 4/${confluence.totalEngines} · ${confluence.direction?.label}"
@@ -1046,7 +1086,9 @@ class ZuhriRepository(
                         comparison = confluence,
                         sixthEngine = spectraSignal,
                         priceOffsetUsd = config.brokerPriceOffsetUsd,
-                        seventhEngine = vortexSignal
+                        seventhEngine = vortexSignal,
+                        eighthEngine = chronoSignal,
+                        ninthEngine = relValSignal
                     )
                 }
                 if (config.voiceAlertOnConfluence && !isQuietNow) {
@@ -1065,6 +1107,8 @@ class ZuhriRepository(
                         if (macroSignal.isActionable && macroSignal.direction.name == refDir.name) add("MACRO")
                         if (spectraSignal?.isActionable == true && spectraSignal.direction.name == refDir.name) add("SPECTRA")
                         if (vortexSignal?.isActionable == true && vortexSignal.direction.name == refDir.name) add("VORTEX")
+                        if (chronoSignal?.isActionable == true && chronoSignal.direction.name == refDir.name) add("CHRONO")
+                        if (relValSignal.isActionable && relValSignal.direction.name == refDir.name) add("RELVAL")
                     }
                     activeShadows.add(
                         ShadowPositionRecord(pairKey, refDir, realisticEntry, refSl, refTp1, engines = participants, movedToBe = false)
@@ -1170,6 +1214,8 @@ class ZuhriRepository(
                 macroSignal = macroSignal,
                 spectraSignal = spectraSignal,
                 vortexSignal = vortexSignal,
+                chronoSignal = chronoSignal,
+                relValSignal = relValSignal,
                 globalSafety = globalSafety,
                 pullbackZone = pullbackZone,
                 keyLevels = computedKeyLevels,
@@ -1414,7 +1460,7 @@ class ZuhriRepository(
                 )
             }
         }
-        logAudit("INFO", "Reset Bobot Adaptif & Shadow", "Statistik Shadow Live dan bobot 7 mesin dikembalikan ke 1.00× netral.")
+        logAudit("INFO", "Reset Bobot Adaptif & Shadow", "Statistik Shadow Live dan bobot 9 mesin dikembalikan ke 1.00× netral.")
     }
 
     suspend fun getAllSignalsOnce(): List<TradingSignal> {
@@ -1472,7 +1518,7 @@ class ZuhriRepository(
                     baseRiskPct = payload.baseRiskPct,
                     brokerSpreadOffsetUsd = payload.brokerSpreadOffsetUsd,
                     brokerPriceOffsetUsd = payload.brokerPriceOffsetUsd,
-                    minConfluenceAlerts = payload.minConfluenceAlerts.coerceIn(2, 7)
+                    minConfluenceAlerts = payload.minConfluenceAlerts.coerceIn(2, 9)
                 )
             }
         }

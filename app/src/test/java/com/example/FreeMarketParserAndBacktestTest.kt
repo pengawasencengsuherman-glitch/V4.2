@@ -143,7 +143,7 @@ class FreeMarketParserAndBacktestTest {
             commissionPerOzUsd = 0.07
         )
 
-        assertEquals(6, report.rows.size)
+        assertEquals(7, report.rows.size)
         assertEquals(1397, report.barsTested)
         assertTrue(report.spectraSummary.startsWith("SPECTRA-Z V1"))
         assertTrue(report.walkForwardSummary.contains("IS "))

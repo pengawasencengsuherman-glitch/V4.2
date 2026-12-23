@@ -14,8 +14,10 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.core.ApexQuantSignal
+import com.example.core.ChronoFixSignal
 import com.example.core.DualEngineComparison
 import com.example.core.EngineSnapshot
+import com.example.core.RelValSpreadSignal
 import com.example.core.SignalDirection
 import com.example.core.SpectraQuantSignal
 import com.example.core.TradingSignal
@@ -160,7 +162,9 @@ class SignalNotifier(private val context: Context) {
         comparison: DualEngineComparison,
         sixthEngine: SpectraQuantSignal? = null,
         priceOffsetUsd: Double = 0.0,
-        seventhEngine: VortexMicroSignal? = null
+        seventhEngine: VortexMicroSignal? = null,
+        eighthEngine: ChronoFixSignal? = null,
+        ninthEngine: RelValSpreadSignal? = null
     ) {
         if (!canPostNotifications()) return
         val dir = comparison.direction?.label
@@ -171,31 +175,41 @@ class SignalNotifier(private val context: Context) {
             ?: fifthEngine?.direction?.label
             ?: sixthEngine?.direction?.label
             ?: seventhEngine?.direction?.label
+            ?: eighthEngine?.direction?.label
+            ?: ninthEngine?.direction?.label
             ?: return
         val rawEntry = mainSignal?.entryPrice
             ?: companion?.takeIf { it.isActionable }?.entryPrice
             ?: thirdEngine?.takeIf { it.isActionable }?.entryPrice
             ?: fourthEngine?.takeIf { it.isActionable }?.entryPrice
             ?: sixthEngine?.takeIf { it.isActionable }?.entryPrice
-            ?: seventhEngine?.takeIf { it.isActionable }?.entryPrice ?: return
+            ?: seventhEngine?.takeIf { it.isActionable }?.entryPrice
+            ?: eighthEngine?.takeIf { it.isActionable }?.entryPrice
+            ?: ninthEngine?.takeIf { it.isActionable }?.entryPrice ?: return
         val rawSl = mainSignal?.stopLoss
             ?: companion?.takeIf { it.isActionable }?.stopLoss
             ?: thirdEngine?.takeIf { it.isActionable }?.stopLoss
             ?: fourthEngine?.takeIf { it.isActionable }?.stopLoss
             ?: sixthEngine?.takeIf { it.isActionable }?.stopLoss
-            ?: seventhEngine?.takeIf { it.isActionable }?.stopLoss ?: return
+            ?: seventhEngine?.takeIf { it.isActionable }?.stopLoss
+            ?: eighthEngine?.takeIf { it.isActionable }?.stopLoss
+            ?: ninthEngine?.takeIf { it.isActionable }?.stopLoss ?: return
         val rawTp1 = mainSignal?.tp1Price
             ?: companion?.takeIf { it.isActionable }?.tp1Price
             ?: thirdEngine?.takeIf { it.isActionable }?.tp1Price
             ?: fourthEngine?.takeIf { it.isActionable }?.tp1Price
             ?: sixthEngine?.takeIf { it.isActionable }?.tp1Price
-            ?: seventhEngine?.takeIf { it.isActionable }?.tp1Price ?: return
+            ?: seventhEngine?.takeIf { it.isActionable }?.tp1Price
+            ?: eighthEngine?.takeIf { it.isActionable }?.tp1Price
+            ?: ninthEngine?.takeIf { it.isActionable }?.tp1Price ?: return
         val entry = rawEntry + priceOffsetUsd
         val sl = rawSl + priceOffsetUsd
         val tp1 = rawTp1 + priceOffsetUsd
 
         val title = when {
-            comparison.isHeptaConfluence -> "ABSOLUT 7/7 SEARAH $dir · XAUUSD"
+            comparison.isNonaConfluence -> "ABSOLUT 9/9 SEARAH $dir · XAUUSD"
+            comparison.isOctaConfluence -> "MUTLAK 8/${comparison.totalEngines} SEARAH $dir · XAUUSD"
+            comparison.isHeptaConfluence -> "ABSOLUT 7/${comparison.totalEngines} SEARAH $dir · XAUUSD"
             comparison.isHexaConfluence -> "SEMPURNA MUTLAK 6/${comparison.totalEngines} SEARAH $dir · XAUUSD"
             comparison.isPentaConfluence -> "MUTLAK 5/${comparison.totalEngines} SEARAH $dir · XAUUSD"
             comparison.isQuadConfluence -> "SEMPURNA 4/${comparison.totalEngines} SEARAH $dir · XAUUSD"
@@ -210,12 +224,16 @@ class SignalNotifier(private val context: Context) {
             fifthEngine?.takeIf { it.isActionable }?.let { add("MACRO-X ${it.convictionPct}%") }
             sixthEngine?.takeIf { it.isActionable }?.let { add("SPECTRA-Z ${it.convictionPct}%") }
             seventhEngine?.takeIf { it.isActionable }?.let { add("VORTEX-M ${it.convictionPct}%") }
+            eighthEngine?.takeIf { it.isActionable }?.let { add("CHRONO-F ${it.convictionPct}%") }
+            ninthEngine?.takeIf { it.isActionable }?.let { add("RELVAL-G ${it.convictionPct}%") }
         }.joinToString(" + ")
         val body = String.format(
             Locale.US,
-            "%s (%d%% bobot) | Entry %.2f · SL %.2f · TP1 %.2f",
+            "%s (%d%% bobot · %d/%d klrg) | Entry %.2f · SL %.2f · TP1 %.2f",
             parts,
             comparison.weightedConfidencePct,
+            comparison.familyCount,
+            comparison.totalFamilies,
             entry,
             sl,
             tp1
