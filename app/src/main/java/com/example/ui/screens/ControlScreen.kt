@@ -27,16 +27,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -216,11 +216,11 @@ fun ControlScreen(
                     color = InkTertiary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf(2, 3, 4, 5).forEach { minReq ->
-                        val selected = config.minConfluenceAlerts.coerceIn(2, 5) == minReq
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(2, 3, 4, 5, 6).forEach { minReq ->
+                        val selected = config.minConfluenceAlerts.coerceIn(2, 6) == minReq
                         BrokerChip(
-                            label = if (minReq == 3) "$minReq/6 ★" else "$minReq/6",
+                            label = if (minReq == 3) "$minReq/6★" else "$minReq/6",
                             selected = selected,
                             modifier = Modifier
                                 .weight(1f)
@@ -240,7 +240,7 @@ fun ControlScreen(
                             .heightIn(min = 48.dp)
                             .testTag("test_voice_buy_button")
                     ) {
-                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = EmeraldBuy, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = EmeraldBuy, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Suara BUY", color = EmeraldBuy, maxLines = 1)
                     }
@@ -252,7 +252,7 @@ fun ControlScreen(
                             .heightIn(min = 48.dp)
                             .testTag("test_voice_sell_button")
                     ) {
-                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = CrimsonSell, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = CrimsonSell, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Suara SELL", color = CrimsonSell, maxLines = 1)
                     }
@@ -342,6 +342,47 @@ fun ControlScreen(
                         val selected = abs(config.brokerSpreadOffsetUsd - offset) < 0.01
                         BrokerChip(label, selected, Modifier.weight(1f)) {
                             onUpdateConfig { it.copy(brokerSpreadOffsetUsd = offset) }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                val liveMid = snapshot.quote?.mid
+                val calibratedPreview = liveMid?.let { String.format(Locale.US, " → MT5 $%.2f", it + config.brokerPriceOffsetUsd) } ?: ""
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "Kalibrasi Offset Harga Broker (%+.2f USD%s)",
+                        config.brokerPriceOffsetUsd,
+                        calibratedPreview
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkTertiary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    val steps = listOf(
+                        -0.50 to "-.50",
+                        -0.10 to "-.10",
+                        0.0 to "0.00",
+                        0.10 to "+.10",
+                        0.50 to "+.50"
+                    )
+                    steps.forEach { (delta, label) ->
+                        val isReset = delta == 0.0
+                        val selected = isReset && abs(config.brokerPriceOffsetUsd) < 0.01
+                        BrokerChip(
+                            label = label,
+                            selected = selected,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag(if (isReset) "broker_price_offset_reset" else "broker_price_offset_step_$label")
+                        ) {
+                            onUpdateConfig { cfg ->
+                                val next = if (isReset) 0.0 else (cfg.brokerPriceOffsetUsd + delta).coerceIn(-5.0, 5.0)
+                                val rounded = kotlin.math.round(next * 100.0) / 100.0
+                                cfg.copy(brokerPriceOffsetUsd = rounded)
+                            }
                         }
                     }
                 }
@@ -493,7 +534,7 @@ fun ControlScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = BullionGold, modifier = Modifier.size(22.dp))
+                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = BullionGold, modifier = Modifier.size(22.dp))
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text("Ringkasan Blueprint ZF-Core V3.0", style = MaterialTheme.typography.titleSmall, color = BullionGold, fontWeight = FontWeight.Bold)

@@ -88,7 +88,8 @@ fun SignalsScreen(
     onUpdateOutcome: (TradingSignal, SignalStatus, Double?) -> Unit,
     onRequestAiReview: (com.example.core.SignalRecapSummary) -> Unit,
     onRequestAiMacro: () -> Unit,
-    onDismissAiInsight: () -> Unit
+    onDismissAiInsight: () -> Unit,
+    brokerPriceOffsetUsd: Double = 0.0
 ) {
     var filter by remember { mutableStateOf("SEMUA") }
     var recapPeriod by remember { mutableStateOf(RecapPeriod.DAYS_30) }
@@ -268,7 +269,11 @@ fun SignalsScreen(
             }
         } else {
             items(filtered, key = { it.idempotencyKey }) { sig ->
-                SignalHistoryRow(signal = sig, onUpdateOutcome = onUpdateOutcome)
+                SignalHistoryRow(
+                    signal = sig,
+                    brokerPriceOffsetUsd = brokerPriceOffsetUsd,
+                    onUpdateOutcome = onUpdateOutcome
+                )
             }
         }
 
@@ -279,6 +284,7 @@ fun SignalsScreen(
 @Composable
 private fun SignalHistoryRow(
     signal: TradingSignal,
+    brokerPriceOffsetUsd: Double = 0.0,
     onUpdateOutcome: (TradingSignal, SignalStatus, Double?) -> Unit
 ) {
     val isBuy = signal.direction == SignalDirection.BUY
@@ -344,7 +350,7 @@ private fun SignalHistoryRow(
         OutlinedButton(
             onClick = {
                 val cm = copyContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                cm?.setPrimaryClip(ClipData.newPlainText("Zuhri XAU Signal", SignalCopyFormatter.formatSignal(signal)))
+                cm?.setPrimaryClip(ClipData.newPlainText("Zuhri XAU Signal", SignalCopyFormatter.formatSignal(signal, brokerPriceOffsetUsd)))
                 copied = true
             },
             border = BorderStroke(1.dp, (if (copied) EmeraldBuy else BullionGold).copy(alpha = 0.55f)),

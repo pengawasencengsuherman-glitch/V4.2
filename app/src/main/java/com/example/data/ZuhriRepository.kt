@@ -898,7 +898,7 @@ class ZuhriRepository(
             )
 
             val pairKey = confluence.pairIdempotencyKey
-            val minReq = config.minConfluenceAlerts.coerceIn(2, 5)
+            val minReq = config.minConfluenceAlerts.coerceIn(2, 6)
             val dirCooldownPassed = confluence.direction != lastConfluenceAlertDir ||
                 (nowMs - lastConfluenceAlertAtMs) >= 10L * 60_000L
             if (confluence.isStrongConfluence &&
@@ -937,7 +937,7 @@ class ZuhriRepository(
                         if (apexSignal?.isActionable == true && apexSignal.direction.name == refDir.name) add("APEX")
                         if (stratSignal?.isActionable == true && stratSignal.direction.name == refDir.name) add("STRAT")
                         if (pulseSignal?.isActionable == true && pulseSignal.direction.name == refDir.name) add("PULSE")
-                        if (macroSignal?.isActionable == true && macroSignal.direction.name == refDir.name) add("MACRO")
+                        if (macroSignal.isActionable && macroSignal.direction.name == refDir.name) add("MACRO")
                         if (spectraSignal?.isActionable == true && spectraSignal.direction.name == refDir.name) add("SPECTRA")
                     }
                     activeShadow = ShadowPosition(pairKey, refDir, realisticEntry, refSl, refTp1, engines = participants)
@@ -1027,6 +1027,8 @@ class ZuhriRepository(
                 adaptiveWeightsSummary = adaptiveWeightsSummary,
                 confluence = confluence,
                 basisOffsetUsd = calM15.offsetUsd,
+                basisAnomalySkipped = calM15.wasSkippedAnomaly,
+                basisRawOffsetUsd = calM15.rawOffsetUsd,
                 zfDiagnosticNote = zfDiagnosticNote,
                 nextHighImpactNews = upcomingHigh,
                 minutesToNextNews = minsToNews,
@@ -1254,6 +1256,7 @@ class ZuhriRepository(
                     equityUsd = cfg.equityUsd,
                     baseRiskPct = cfg.baseRiskPct,
                     brokerSpreadOffsetUsd = cfg.brokerSpreadOffsetUsd,
+                    brokerPriceOffsetUsd = cfg.brokerPriceOffsetUsd,
                     minConfluenceAlerts = cfg.minConfluenceAlerts
                 )
             )
@@ -1289,6 +1292,7 @@ class ZuhriRepository(
                     consecutiveLosses = 0,
                     baseRiskPct = payload.baseRiskPct,
                     brokerSpreadOffsetUsd = payload.brokerSpreadOffsetUsd,
+                    brokerPriceOffsetUsd = payload.brokerPriceOffsetUsd,
                     minConfluenceAlerts = payload.minConfluenceAlerts
                 )
             }

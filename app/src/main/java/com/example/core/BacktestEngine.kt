@@ -57,9 +57,10 @@ object BacktestEngine {
         commissionPerOzUsd: Double = 0.07,
         maxBarsToHold: Int = 24
     ): BacktestReport {
-        if (candlesM15.size < 65) {
+        val sortedM15 = candlesM15.sortedBy { it.timestampMs }.distinctBy { it.timestampMs }
+        if (sortedM15.size < 65) {
             return BacktestReport(
-                barsTested = candlesM15.size,
+                barsTested = sortedM15.size,
                 costDragPerTradeR = 0.0,
                 rows = emptyList(),
                 note = "Data historis M15 belum cukup (minimal 65 bar). Segarkan feed terlebih dahulu."
@@ -67,8 +68,8 @@ object BacktestEngine {
         }
 
         val totalCostUsd = max(0.10, spreadUsd + slippageUsd + commissionPerOzUsd)
-        val startIdx = max(45, candlesM15.size - 1400)
-        val endIdx = candlesM15.size - 3
+        val startIdx = max(45, sortedM15.size - 1400)
+        val endIdx = sortedM15.size - 3
         val splitIdx = startIdx + ((endIdx - startIdx) * 60) / 100
 
         val apexStats = TradeAccumulator("APEX-Q V1")
@@ -77,7 +78,7 @@ object BacktestEngine {
         val spectraStats = TradeAccumulator("SPECTRA-Z V1")
         val consStats = TradeAccumulator("Konsensus ≥2/3")
 
-        val sortedH1 = candlesH1.sortedBy { it.timestampMs }
+        val sortedH1 = candlesH1.sortedBy { it.timestampMs }.distinctBy { it.timestampMs }
         var h1EndIdx = 0
 
         var isNetR = 0.0
@@ -91,15 +92,15 @@ object BacktestEngine {
         var avgCostDragCount = 0
 
         for (i in startIdx until endIdx) {
-            val m15Slice = candlesM15.subList(max(0, i - 70), i + 1)
-            val bar = candlesM15[i]
+            val m15Slice = sortedM15.subList(max(0, i - 70), i + 1)
+            val bar = sortedM15[i]
             val m15CloseMs = bar.timestampMs + M15_MS
             // Strict zero-lookahead O(N+M) pointer: include only H1 bars already closed at m15CloseMs
             while (h1EndIdx < sortedH1.size && sortedH1[h1EndIdx].timestampMs + H1_MS <= m15CloseMs) {
                 h1EndIdx++
             }
             val h1Slice = if (h1EndIdx > 0) sortedH1.subList(max(0, h1EndIdx - 60), h1EndIdx) else emptyList()
-            val futureBars = candlesM15.subList(i + 1, min(candlesM15.size, i + 1 + maxBarsToHold))
+            val futureBars = sortedM15.subList(i + 1, min(sortedM15.size, i + 1 + maxBarsToHold))
             if (futureBars.size < 3) break
 
             val quote = LiveQuote(

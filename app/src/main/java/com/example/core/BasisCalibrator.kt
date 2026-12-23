@@ -6,10 +6,10 @@ import kotlin.math.abs
 enum class SimpleActionVerdict(val headline: String, val badge: String) {
     HEXA_BUY("BUY MUTLAK (6/6)", "6/6 SEPAKAT"),
     HEXA_SELL("SELL MUTLAK (6/6)", "6/6 SEPAKAT"),
-    PENTA_BUY("BUY MUTLAK (5/5)", "5/5 SEPAKAT"),
-    PENTA_SELL("SELL MUTLAK (5/5)", "5/5 SEPAKAT"),
-    QUAD_BUY("BUY SEMPURNA (4/5+)", "4 MESIN SEPAKAT"),
-    QUAD_SELL("SELL SEMPURNA (4/5+)", "4 MESIN SEPAKAT"),
+    PENTA_BUY("BUY MUTLAK (5/6)", "5/6 SEPAKAT"),
+    PENTA_SELL("SELL MUTLAK (5/6)", "5/6 SEPAKAT"),
+    QUAD_BUY("BUY SEMPURNA (4/6)", "4/6 SEPAKAT"),
+    QUAD_SELL("SELL SEMPURNA (4/6)", "4/6 SEPAKAT"),
     TRIPLE_BUY("BUY SUPER KUAT (3+)", "3 MESIN SEPAKAT"),
     TRIPLE_SELL("SELL SUPER KUAT (3+)", "3 MESIN SEPAKAT"),
     STRONG_BUY("BUY KUAT (2+)", "2 MESIN SEARAH"),
@@ -42,7 +42,9 @@ object BasisCalibrator {
     data class CalibrationResult(
         val candles: List<Candle>,
         val offsetUsd: Double,
-        val wasApplied: Boolean
+        val wasApplied: Boolean,
+        val wasSkippedAnomaly: Boolean = false,
+        val rawOffsetUsd: Double = 0.0
     )
 
     fun alignToSpot(candles: List<Candle>, spotQuote: LiveQuote?, maxReasonableOffsetUsd: Double = 150.0): CalibrationResult {
@@ -51,8 +53,11 @@ object BasisCalibrator {
         }
         val refClose = candles.last().close
         val rawOffset = spotQuote.mid - refClose
-        if (abs(rawOffset) < 0.05 || abs(rawOffset) > maxReasonableOffsetUsd) {
-            return CalibrationResult(candles, 0.0, false)
+        if (abs(rawOffset) < 0.05) {
+            return CalibrationResult(candles, 0.0, false, wasSkippedAnomaly = false, rawOffsetUsd = rawOffset)
+        }
+        if (abs(rawOffset) > maxReasonableOffsetUsd) {
+            return CalibrationResult(candles, 0.0, false, wasSkippedAnomaly = true, rawOffsetUsd = rawOffset)
         }
         val shifted = candles.map { c ->
             c.copy(
@@ -62,7 +67,7 @@ object BasisCalibrator {
                 close = c.close + rawOffset
             )
         }
-        return CalibrationResult(shifted, rawOffset, true)
+        return CalibrationResult(shifted, rawOffset, true, wasSkippedAnomaly = false, rawOffsetUsd = rawOffset)
     }
 
     /**

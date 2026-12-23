@@ -497,7 +497,7 @@ class FreeMarketClient {
             val l = lows.optDouble(i)
             val c = closes.optDouble(i)
             val v = if (volumes != null && !volumes.isNull(i)) volumes.optDouble(i, 0.0) else 0.0
-            if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && c > 0.0) {
+            if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && minOf(o, h, l, c) > 0.0) {
                 val safeHigh = maxOf(h, o, c)
                 val safeLow = minOf(l, o, c)
                 out.add(Candle(tsSec * 1000L, o, safeHigh, safeLow, c, v.coerceAtLeast(0.0)))
@@ -517,7 +517,7 @@ class FreeMarketClient {
             val l = row.getString(3).toDoubleOrNull() ?: continue
             val c = row.getString(4).toDoubleOrNull() ?: continue
             val v = row.getString(5).toDoubleOrNull() ?: 0.0
-            if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && c > 0.0) {
+            if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && minOf(o, h, l, c) > 0.0) {
                 val safeHigh = maxOf(h, o, c)
                 val safeLow = minOf(l, o, c)
                 out.add(Candle(ts, o, safeHigh, safeLow, c, v.coerceAtLeast(0.0)))

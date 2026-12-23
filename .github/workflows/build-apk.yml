@@ -60,12 +60,18 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Ensure .env and debug.keystore exist
+      - name: Ensure .env and consistent debug.keystore exist
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
-          if [ ! -f debug.keystore ]; then
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Restoring persistent keystore from ANDROID_KEYSTORE_BASE64 secret..."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not set; generating ephemeral debug.keystore (in-place APK updates require a persistent keystore)."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -77,13 +83,13 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build Debug APK
+      - name: Run Unit Tests & Build Debug APK
         run: |
           if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
           else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
           fi
           cp app/build/outputs/apk/debug/*.apk Zuhri-XAU-V3.apk
 
@@ -91,14 +97,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Zuhri XAU V4.1 — Salin MT5, Jam Hening & Level Kunci APK
+          name: Zuhri XAU V4.2 — 6 Mesin, Kalibrasi Broker & Backtest 60 Hari APK
           body: |
-            Unduh langsung file **Zuhri-XAU-V3.apk** (v4.1, build 11) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
-            - **1-Ketuk Salin ke MT4/MT5**: Tombol **Salin Entry / SL / TP1 / TP2 / Lot** langsung tersedia di kartu **Aksi Sekarang (Live)** maupun setiap riwayat sinyal.
-            - **Filter Riwayat Lebih Lengkap**: Saring sinyal berdasarkan **SEMUA, AKTIF, SELESAI, WIN, LOSS, BUY, SELL, dan Playbook A–D**.
-            - **Level Asian H/L & Harian Sebelumnya (PDH/PDL) di Grafik**: Ditampilkan rapi dengan garis putus-putus & tombol sembunyi/tampil **LVL** di pojok grafik agar tetap ringkas di layar HP.
-            - **Jam Hening Otomatis Suara Alert**: Default aktif pukul **23:00–07:00 WIB** (pilihan cepat **23–07 / 22–06 / 00–06** di tab Kontrol) sehingga suara otomatis mati saat tidur namun notifikasi senyap tetap masuk.
-            - **Termasuk Semua Fitur v4.0**: Evaluasi otomatis TP1/BE/SL/Time-Stop, filter ambang alert **3/5 mesin searah** (2/5–5/5), backup/impor JSON tanpa izin penyimpanan, dan reset Bobot Adaptif & Shadow Live.
+            Unduh langsung file **Zuhri-XAU-V3.apk** (v4.2, build 12) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
+            - **6 Mesin Sinyal Ortogonal**: **ZF-Core, APEX-Q, STRAT-X, PULSE-V, MACRO-X, dan SPECTRA-Z V1** dengan filter ambang alert **2/6 – 6/6** & bobot adaptif dengan Bayesian shrinkage.
+            - **Kalibrasi Broker Lengkap**: Auto-kalibrasi basis futures → spot (dengan indikator peringatan anomali), koreksi spread ekstra, serta **offset harga broker manual (±$)** untuk salinan MT4/MT5 yang presisi.
+            - **Backtest 60 Hari Penuh M15 + H1**: Cache warmup tersimpan ke penyimpanan lokal, pengurutan & deduplikasi bar otomatis, evaluasi walk-forward + ringkasan `SPECTRA-Z V1`.
+            - **Evaluasi Disiplin Mandiri (100% Offline)**: Analisis jurnal nyata dari `SignalRecapSummary` tanpa ketergantungan API eksternal.
+            - **1-Ketuk Salin MT4/MT5, Backup File `.json` & Jam Hening**: Salin Entry/SL/TP1/TP2/Lot siap tempel, ekspor/impor dokumen `.json`, dan jadwal jam hening suara otomatis.
+            - **Terverifikasi Otomatis**: Seluruh unit test & kompilasi debug lulus di CI sebelum rilis dipublikasikan.
           files: Zuhri-XAU-V3.apk
           make_latest: true
 

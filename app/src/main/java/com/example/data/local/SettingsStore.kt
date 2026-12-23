@@ -55,6 +55,7 @@ class SettingsStore(private val context: Context) {
         val SHADOW_LOSSES = intPreferencesKey("shadow_losses")
         val SHADOW_NET_R = doublePreferencesKey("shadow_net_r")
         val BROKER_SPREAD_OFFSET = doublePreferencesKey("broker_spread_offset_usd")
+        val BROKER_PRICE_OFFSET = doublePreferencesKey("broker_price_offset_usd")
         val ADAPTIVE_WEIGHTS_JSON = stringPreferencesKey("adaptive_weights_json")
         val MIN_CONFLUENCE_ALERTS = intPreferencesKey("min_confluence_alerts")
         val BE_PROTECTED_KEYS = stringPreferencesKey("be_protected_signal_keys")
@@ -91,7 +92,8 @@ class SettingsStore(private val context: Context) {
             cooldownUntilMs = p[Keys.COOLDOWN_UNTIL] ?: 0L,
             consecutiveLosses = p[Keys.CONSEC_LOSSES] ?: 0,
             brokerSpreadOffsetUsd = (p[Keys.BROKER_SPREAD_OFFSET] ?: 0.0).coerceIn(0.0, 2.0),
-            minConfluenceAlerts = (p[Keys.MIN_CONFLUENCE_ALERTS] ?: 3).coerceIn(2, 5),
+            brokerPriceOffsetUsd = (p[Keys.BROKER_PRICE_OFFSET] ?: 0.0).let { if (it.isFinite()) it.coerceIn(-5.0, 5.0) else 0.0 },
+            minConfluenceAlerts = (p[Keys.MIN_CONFLUENCE_ALERTS] ?: 3).coerceIn(2, 6),
             quietHoursEnabled = p[Keys.QUIET_HOURS_ENABLED] ?: true,
             quietStartHourWib = (p[Keys.QUIET_START_WIB] ?: 23).coerceIn(0, 23),
             quietEndHourWib = (p[Keys.QUIET_END_WIB] ?: 7).coerceIn(0, 23)
@@ -127,7 +129,8 @@ class SettingsStore(private val context: Context) {
                 cooldownUntilMs = p[Keys.COOLDOWN_UNTIL] ?: 0L,
                 consecutiveLosses = p[Keys.CONSEC_LOSSES] ?: 0,
                 brokerSpreadOffsetUsd = (p[Keys.BROKER_SPREAD_OFFSET] ?: 0.0).coerceIn(0.0, 2.0),
-                minConfluenceAlerts = (p[Keys.MIN_CONFLUENCE_ALERTS] ?: 3).coerceIn(2, 5),
+                brokerPriceOffsetUsd = (p[Keys.BROKER_PRICE_OFFSET] ?: 0.0).let { if (it.isFinite()) it.coerceIn(-5.0, 5.0) else 0.0 },
+                minConfluenceAlerts = (p[Keys.MIN_CONFLUENCE_ALERTS] ?: 3).coerceIn(2, 6),
                 quietHoursEnabled = p[Keys.QUIET_HOURS_ENABLED] ?: true,
                 quietStartHourWib = (p[Keys.QUIET_START_WIB] ?: 23).coerceIn(0, 23),
                 quietEndHourWib = (p[Keys.QUIET_END_WIB] ?: 7).coerceIn(0, 23)
@@ -158,7 +161,8 @@ class SettingsStore(private val context: Context) {
             p[Keys.COOLDOWN_UNTIL] = next.cooldownUntilMs
             p[Keys.CONSEC_LOSSES] = next.consecutiveLosses
             p[Keys.BROKER_SPREAD_OFFSET] = next.brokerSpreadOffsetUsd.coerceIn(0.0, 2.0)
-            p[Keys.MIN_CONFLUENCE_ALERTS] = next.minConfluenceAlerts.coerceIn(2, 5)
+            p[Keys.BROKER_PRICE_OFFSET] = next.brokerPriceOffsetUsd.let { if (it.isFinite()) it.coerceIn(-5.0, 5.0) else 0.0 }
+            p[Keys.MIN_CONFLUENCE_ALERTS] = next.minConfluenceAlerts.coerceIn(2, 6)
             p[Keys.QUIET_HOURS_ENABLED] = next.quietHoursEnabled
             p[Keys.QUIET_START_WIB] = next.quietStartHourWib.coerceIn(0, 23)
             p[Keys.QUIET_END_WIB] = next.quietEndHourWib.coerceIn(0, 23)

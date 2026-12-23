@@ -41,7 +41,7 @@ import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CandlestickChart
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -374,7 +374,7 @@ private fun TerminalTopBar(
                 modifier = Modifier.testTag("blueprint_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.MenuBook,
+                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                     contentDescription = stringResource(R.string.cd_blueprint_info),
                     tint = BullionGold,
                     modifier = Modifier.size(22.dp)
@@ -440,7 +440,8 @@ private fun TabContentArea(
             onUpdateOutcome = viewModel::updateSignalOutcome,
             onRequestAiReview = viewModel::requestAiJournalReview,
             onRequestAiMacro = viewModel::requestAiMacroSummary,
-            onDismissAiInsight = viewModel::dismissAiInsight
+            onDismissAiInsight = viewModel::dismissAiInsight,
+            brokerPriceOffsetUsd = config.brokerPriceOffsetUsd
         )
         NavTab.ENGINE -> EngineScreen(snapshot = snapshot)
         NavTab.CALC -> CalculatorScreen(

@@ -646,13 +646,20 @@ fun EngineScreen(snapshot: EngineSnapshot) {
                         style = MaterialTheme.typography.labelSmall,
                         color = InkSecondary
                     )
-                    val basisStr = if (kotlin.math.abs(snapshot.basisOffsetUsd) > 0.01) {
-                        String.format(Locale.US, "%+.2f USD", snapshot.basisOffsetUsd)
-                    } else "$0.00 (selaras)"
+                    val basisStr = when {
+                        snapshot.basisAnomalySkipped -> String.format(Locale.US, "ANOMALI %+.2f (skip)", snapshot.basisRawOffsetUsd)
+                        kotlin.math.abs(snapshot.basisOffsetUsd) > 0.01 -> String.format(Locale.US, "%+.2f USD", snapshot.basisOffsetUsd)
+                        else -> "$0.00 (selaras)"
+                    }
+                    val basisColor = when {
+                        snapshot.basisAnomalySkipped -> CrimsonSell
+                        kotlin.math.abs(snapshot.basisOffsetUsd) > 0.05 -> BullionGold
+                        else -> EmeraldBuy
+                    }
                     Text(
                         text = basisStr,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
-                        color = if (kotlin.math.abs(snapshot.basisOffsetUsd) > 0.05) BullionGold else EmeraldBuy,
+                        color = basisColor,
                         fontWeight = FontWeight.Bold
                     )
                 }

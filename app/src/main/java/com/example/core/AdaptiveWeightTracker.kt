@@ -17,14 +17,17 @@ data class EnginePerfStat(
     val expectancyR: Double get() = if (totalAll > 0) netR / totalAll else 0.0
 
     /**
-     * Bounded Multiplicative-Weights multiplier in [0.55, 1.45].
-     * Stays neutral (1.00) until at least 3 decisive shadow trades exist for this engine.
+     * Bounded Bayesian-shrunk Multiplicative-Weights multiplier in [0.55, 1.45].
+     * Stays neutral (1.00) until at least 3 decisive shadow trades exist for this engine,
+     * and applies pseudo-count shrinkage so small samples cannot swing weights violently.
      */
     fun weightMultiplier(): Double {
         if (totalDecisive < 3) return 1.0
-        val winRate = wins.toDouble() / totalDecisive.toDouble()
-        val sampleRamp = (totalDecisive / 12.0).coerceIn(0.25, 1.0)
-        val signal = ((winRate - 0.45) * 1.4 + expectancyR * 0.45) * sampleRamp
+        val priorWeight = 16.0
+        val n = totalDecisive.toDouble()
+        val shrunkWinRate = (wins.toDouble() + priorWeight * 0.45) / (n + priorWeight)
+        val shrunkExpectancy = netR / (totalAll.toDouble() + priorWeight)
+        val signal = (shrunkWinRate - 0.45) * 1.1 + shrunkExpectancy * 0.30
         return exp(signal.coerceIn(-0.6, 0.4)).coerceIn(0.55, 1.45)
     }
 }

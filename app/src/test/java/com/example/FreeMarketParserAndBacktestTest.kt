@@ -70,15 +70,15 @@ class FreeMarketParserAndBacktestTest {
               "chart": {
                 "result": [
                   {
-                    "timestamp": [1766401800, 1766400900, 1766400900, 1766402700],
+                    "timestamp": [1766401800, 1766400900, 1766400900, 1766402700, 1766403600, 1766404500],
                     "indicators": {
                       "quote": [
                         {
-                          "open": [3601.0, 3600.0, 3600.0, null],
-                          "high": [3603.0, 3602.0, 3602.0, 3605.0],
-                          "low": [3600.5, 3599.5, 3599.5, 3601.0],
-                          "close": [3602.5, 3601.0, 3601.0, 3604.0],
-                          "volume": [150.0, 100.0, 100.0, 200.0]
+                          "open": [3601.0, 3600.0, 3600.0, null, 3602.0, -3600.0],
+                          "high": [3603.0, 3602.0, 3602.0, 3605.0, 3604.0, 3602.0],
+                          "low": [3600.5, 3599.5, 3599.5, 3601.0, 0.0, 3599.0],
+                          "close": [3602.5, 3601.0, 3601.0, 3604.0, 3603.0, 3601.0],
+                          "volume": [150.0, 100.0, 100.0, 200.0, 120.0, 80.0]
                         }
                       ]
                     }
@@ -152,6 +152,34 @@ class FreeMarketParserAndBacktestTest {
             assertFalse(row.totalNetR.isNaN())
             assertFalse(row.profitFactor.isNaN())
             assertTrue(row.maxDrawdownR >= 0.0)
+        }
+    }
+
+    @Test
+    fun backtestEngine_sortsAndDeduplicatesUnsortedM15AndH1() {
+        val baseTs = 1_760_500_000_000L
+        val m15 = (0 until 120).map { i ->
+            val o = 3600.0 + sin(i * 0.3) * 4.0
+            val c = o + if (i % 3 == 0) 1.2 else -0.8
+            Candle(baseTs + i * 900_000L, o, maxOf(o, c) + 1.0, minOf(o, c) - 1.0, c, 100.0)
+        }
+        val h1 = (0 until 40).map { i ->
+            val o = 3598.0 + sin(i * 0.5) * 6.0
+            val c = o + if (i % 2 == 0) 1.8 else -1.1
+            Candle(baseTs + i * 3_600_000L, o, maxOf(o, c) + 2.0, minOf(o, c) - 2.0, c, 400.0)
+        }
+
+        val clean = BacktestEngine.run(m15, h1, 0.25, 0.20, 0.07)
+        val noisyM15 = (m15 + m15.take(15)).reversed()
+        val noisyH1 = (h1 + h1.takeLast(10)).reversed()
+        val noisy = BacktestEngine.run(noisyM15, noisyH1, 0.25, 0.20, 0.07)
+
+        assertEquals(clean.barsTested, noisy.barsTested)
+        assertEquals(clean.rows.size, noisy.rows.size)
+        assertEquals(clean.spectraSummary, noisy.spectraSummary)
+        for (i in clean.rows.indices) {
+            assertEquals(clean.rows[i].totalTrades, noisy.rows[i].totalTrades)
+            assertEquals(clean.rows[i].totalNetR, noisy.rows[i].totalNetR, 1e-6)
         }
     }
 }

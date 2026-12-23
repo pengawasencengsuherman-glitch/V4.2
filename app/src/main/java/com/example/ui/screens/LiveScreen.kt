@@ -27,15 +27,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.TrendingDown
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -324,7 +324,8 @@ fun LiveScreen(
         item {
             SimpleVerdictCard(
                 state = snapshot.simpleVerdict,
-                basisOffsetUsd = snapshot.basisOffsetUsd
+                basisOffsetUsd = snapshot.basisOffsetUsd,
+                brokerPriceOffsetUsd = config.brokerPriceOffsetUsd
             )
         }
 
@@ -335,6 +336,7 @@ fun LiveScreen(
                 ActiveSignalCard(
                     signal = sig,
                     nowTickMs = nowTickMs,
+                    brokerPriceOffsetUsd = config.brokerPriceOffsetUsd,
                     onExecuted = { onMarkSignalOutcome(sig, SignalStatus.EXECUTED, null) },
                     onDismiss = { onMarkSignalOutcome(sig, SignalStatus.EXPIRED, null) }
                 )
@@ -370,13 +372,15 @@ fun LiveScreen(
                             style = MaterialTheme.typography.labelLarge,
                             color = InkSecondary
                         )
-                        val basisNote = if (kotlin.math.abs(snapshot.basisOffsetUsd) > 0.05) {
-                            String.format(Locale.US, " · Basis %+.2f", snapshot.basisOffsetUsd)
-                        } else ""
+                        val basisNote = when {
+                            snapshot.basisAnomalySkipped -> String.format(Locale.US, " · ANOMALI %+.0f", snapshot.basisRawOffsetUsd)
+                            kotlin.math.abs(snapshot.basisOffsetUsd) > 0.05 -> String.format(Locale.US, " · Basis %+.2f", snapshot.basisOffsetUsd)
+                            else -> ""
+                        }
                         Text(
                             text = "Sumber OHLCV: ${snapshot.ohlcvSource.displayName}$basisNote",
                             style = MaterialTheme.typography.labelSmall,
-                            color = InkTertiary,
+                            color = if (snapshot.basisAnomalySkipped) CrimsonSell else InkTertiary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -574,6 +578,7 @@ fun LiveScreen(
 private fun ActiveSignalCard(
     signal: TradingSignal,
     nowTickMs: Long,
+    brokerPriceOffsetUsd: Double = 0.0,
     onExecuted: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -607,7 +612,7 @@ private fun ActiveSignalCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = if (isBuy) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown,
+                        imageVector = if (isBuy) Icons.AutoMirrored.Rounded.TrendingUp else Icons.AutoMirrored.Rounded.TrendingDown,
                         contentDescription = null,
                         tint = accent,
                         modifier = Modifier.size(22.dp)
@@ -670,7 +675,7 @@ private fun ActiveSignalCard(
             OutlinedButton(
                 onClick = {
                     val cm = copyContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("Zuhri XAU Signal", SignalCopyFormatter.formatSignal(signal)))
+                    cm?.setPrimaryClip(ClipData.newPlainText("Zuhri XAU Signal", SignalCopyFormatter.formatSignal(signal, brokerPriceOffsetUsd)))
                     copiedActive = true
                 },
                 border = BorderStroke(1.dp, (if (copiedActive) EmeraldBuy else BullionGold).copy(alpha = 0.65f)),
@@ -686,8 +691,13 @@ private fun ActiveSignalCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
+                val copyLabel = when {
+                    copiedActive -> "Tersalin untuk MT4/MT5"
+                    kotlin.math.abs(brokerPriceOffsetUsd) >= 0.01 -> String.format(Locale.US, "Salin MT4/MT5 (%+.2f)", brokerPriceOffsetUsd)
+                    else -> "Salin Entry / SL / TP1 / TP2 / Lot"
+                }
                 Text(
-                    text = if (copiedActive) "Tersalin untuk MT4/MT5" else "Salin Entry / SL / TP1 / TP2 / Lot",
+                    text = copyLabel,
                     color = if (copiedActive) EmeraldBuy else BullionGold,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
@@ -1208,23 +1218,24 @@ private fun DualEngineConfluenceCard(
 @Composable
 private fun SimpleVerdictCard(
     state: SimpleSignalCardState,
-    basisOffsetUsd: Double
+    basisOffsetUsd: Double,
+    brokerPriceOffsetUsd: Double = 0.0
 ) {
     var showGuide by rememberSaveable { mutableStateOf(false) }
 
     val (accent, accentBg, icon) = when (state.verdict) {
-        SimpleActionVerdict.HEXA_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
-        SimpleActionVerdict.HEXA_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.Rounded.TrendingDown)
-        SimpleActionVerdict.PENTA_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
-        SimpleActionVerdict.PENTA_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.Rounded.TrendingDown)
-        SimpleActionVerdict.QUAD_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
-        SimpleActionVerdict.QUAD_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.Rounded.TrendingDown)
-        SimpleActionVerdict.TRIPLE_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
-        SimpleActionVerdict.TRIPLE_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.Rounded.TrendingDown)
-        SimpleActionVerdict.STRONG_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
-        SimpleActionVerdict.STRONG_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.Rounded.TrendingDown)
-        SimpleActionVerdict.SINGLE_BUY -> Triple(EmeraldBuy, EmeraldDim.copy(alpha = 0.65f), Icons.Rounded.TrendingUp)
-        SimpleActionVerdict.SINGLE_SELL -> Triple(CrimsonSell, CrimsonDim.copy(alpha = 0.65f), Icons.Rounded.TrendingDown)
+        SimpleActionVerdict.HEXA_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.AutoMirrored.Rounded.TrendingUp)
+        SimpleActionVerdict.HEXA_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.AutoMirrored.Rounded.TrendingDown)
+        SimpleActionVerdict.PENTA_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.AutoMirrored.Rounded.TrendingUp)
+        SimpleActionVerdict.PENTA_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.AutoMirrored.Rounded.TrendingDown)
+        SimpleActionVerdict.QUAD_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.AutoMirrored.Rounded.TrendingUp)
+        SimpleActionVerdict.QUAD_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.AutoMirrored.Rounded.TrendingDown)
+        SimpleActionVerdict.TRIPLE_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.AutoMirrored.Rounded.TrendingUp)
+        SimpleActionVerdict.TRIPLE_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.AutoMirrored.Rounded.TrendingDown)
+        SimpleActionVerdict.STRONG_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.AutoMirrored.Rounded.TrendingUp)
+        SimpleActionVerdict.STRONG_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.AutoMirrored.Rounded.TrendingDown)
+        SimpleActionVerdict.SINGLE_BUY -> Triple(EmeraldBuy, EmeraldDim.copy(alpha = 0.65f), Icons.AutoMirrored.Rounded.TrendingUp)
+        SimpleActionVerdict.SINGLE_SELL -> Triple(CrimsonSell, CrimsonDim.copy(alpha = 0.65f), Icons.AutoMirrored.Rounded.TrendingDown)
         SimpleActionVerdict.AVOID_CONFLICT -> Triple(AmberGate, AmberDim, Icons.Rounded.Block)
         SimpleActionVerdict.WAIT -> Triple(BullionGold, GoldContainer.copy(alpha = 0.7f), Icons.Rounded.HourglassTop)
     }
@@ -1377,7 +1388,8 @@ private fun SimpleVerdictCard(
                             tp1 = state.takeProfit,
                             lots = state.safeLots,
                             netRr = state.netRr,
-                            zoneText = state.zoneText
+                            zoneText = state.zoneText,
+                            brokerPriceOffsetUsd = brokerPriceOffsetUsd
                         )
                         val cm = copyContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("Zuhri XAU Setup", txt))
@@ -1396,8 +1408,13 @@ private fun SimpleVerdictCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
+                    val verdictCopyLabel = when {
+                        copiedVerdict -> "Tersalin — siap tempel ke MT4/MT5"
+                        kotlin.math.abs(brokerPriceOffsetUsd) >= 0.01 -> String.format(Locale.US, "Salin MT4/MT5 (%+.2f)", brokerPriceOffsetUsd)
+                        else -> "Salin Entry / SL / TP1 / Lot"
+                    }
                     Text(
-                        text = if (copiedVerdict) "Tersalin — siap tempel ke MT4/MT5" else "Salin Entry / SL / TP1 / Lot",
+                        text = verdictCopyLabel,
                         color = if (copiedVerdict) EmeraldBuy else BullionGold,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
@@ -1438,7 +1455,7 @@ private fun SimpleVerdictCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Rounded.HelpOutline,
+                        imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                         contentDescription = null,
                         tint = ChampagneGold,
                         modifier = Modifier.size(16.dp)
@@ -1466,7 +1483,7 @@ private fun SimpleVerdictCard(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    GuideStepRow("1", "Lihat Judul Utama", "6/6 & 5/5 MUTLAK = Teknikal + Makro + M5 sepakat (terkuat!). 4+ = sangat kuat. 2–3 = kuat searah. 1 = setengah lot. TUNGGU / KONFLIK = jangan entry.")
+                    GuideStepRow("1", "Lihat Judul Utama", "6/6 & 5/6 MUTLAK = Teknikal + Makro + M5 sepakat (terkuat!). 4/6 = sempurna. 2–3 = kuat searah. 1 = setengah lot. TUNGGU / KONFLIK = jangan entry.")
                     GuideStepRow("2", "Pasang 3 Angka Wajib", "Salin ENTRY, SL WAJIB, dan TP1. Saat TP1 tercapai, ambil 50% profit lalu geser SL ke BE (modal aman).")
                     GuideStepRow("3", "Patuhi LOT & Kalibrasi", "Pakai angka LOT agar risiko tetap terkendali. Harga candle sudah dikalibrasi otomatis ke Spot (${if (kotlin.math.abs(basisOffsetUsd) > 0.05) String.format(Locale.US, "%+.2f", basisOffsetUsd) else "$0.00"}).")
                 }
