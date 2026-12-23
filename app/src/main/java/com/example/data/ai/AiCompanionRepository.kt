@@ -2,7 +2,9 @@ package com.example.data.ai
 
 import androidx.compose.runtime.Immutable
 import com.example.core.EngineSnapshot
+import com.example.core.MarketSessionClock
 import com.example.core.SignalRecapSummary
+import com.example.core.SmtDivergenceState
 import java.util.Locale
 
 @Immutable
@@ -14,8 +16,8 @@ data class AiInsightResult(
 )
 
 /**
- * Optional, secondary AI companion interface decoupled from the 5 core quantitative engines.
- * Even when AI is disconnected, disabled, or quota-exhausted, the core 24/5 signal engines keep running uninterrupted.
+ * Local, deterministic discipline & risk evaluator decoupled from the 6 core quantitative engines.
+ * Runs 100% offline without Firebase or external API keys.
  */
 interface AiCompanionRepository {
     val isConnected: Boolean
@@ -24,39 +26,183 @@ interface AiCompanionRepository {
 }
 
 /**
- * Placeholder implementation used when Firebase AI Logic is not enabled.
- * Clearly labels every output as a sample placeholder and reminds the user that live Gemini requires Firebase.
+ * 100% offline implementation calculating real performance & macro-risk evaluations
+ * directly from SignalRecapSummary and live EngineSnapshot data.
  */
 class PlaceholderAiCompanionRepository : AiCompanionRepository {
-    override val isConnected: Boolean = false
+    override val isConnected: Boolean = true
 
     override suspend fun reviewPerformance(recap: SignalRecapSummary): AiInsightResult {
-        val sampleStats = String.format(
+        if (recap.closedCount == 0) {
+            return AiInsightResult(
+                title = "Evaluasi Jurnal · ${recap.period.label}",
+                body = "• Belum ada trade selesai pada periode ${recap.period.label}.\n" +
+                    "• Tandai hasil WIN / BE / LOSS / TIME_STOP pada sinyal agar evaluasi Profit Factor, Playbook terbaik, dan kontrol lot streak loss dapat dihitung otomatis.\n" +
+                    "• Aturan awal: mulai dengan risiko 0.5% per posisi dan geser SL ke BE saat menyentuh +1.0R.",
+                isPlaceholder = false,
+                notice = "Dihitung 100% offline dari data Room Vault lokal."
+            )
+        }
+
+        val pfStatus = when {
+            recap.profitFactor >= 1.50 ->
+                String.format(Locale.US, "Profit Factor %.2f (SEHAT KUAT) — pertahankan disiplin eksekusi & BE +1.0R.", recap.profitFactor)
+            recap.profitFactor >= 1.20 ->
+                String.format(Locale.US, "Profit Factor %.2f (LULUS ≥ 1.20) — konsisten, hindari menambah risiko di luar rencana.", recap.profitFactor)
+            recap.profitFactor >= 1.00 ->
+                String.format(Locale.US, "Profit Factor %.2f (TIPIS) — perketat filter hanya ambil konfluensi ≥ 3/6.", recap.profitFactor)
+            else ->
+                String.format(Locale.US, "Profit Factor %.2f (DI BAWAH 1.00) — pangkas lot 50%% dan evaluasi setup yang sering kena SL.", recap.profitFactor)
+        }
+
+        val activePlaybooks = recap.playbookRows.filter { it.totalClosed > 0 }
+        val bestPb = activePlaybooks.maxByOrNull { it.netR }
+        val worstPb = activePlaybooks.minByOrNull { it.netR }
+
+        val bestText = if (bestPb != null && bestPb.netR > 0.0) {
+            String.format(
+                Locale.US,
+                "Playbook terbaik: PB %s (%s) · %+.2fR · WR %.0f%% (%dW/%dL).",
+                bestPb.playbook.code, bestPb.playbook.title, bestPb.netR, bestPb.winRatePct, bestPb.wins, bestPb.losses
+            )
+        } else {
+            "Playbook terbaik: belum ada Playbook dengan hasil positif pada periode ini."
+        }
+
+        val avoidText = if (worstPb != null && worstPb.netR < 0.0 && worstPb != bestPb) {
+            String.format(
+                Locale.US,
+                "Perlu dihindari sementara: PB %s (%s) · %+.2fR (%dW/%dL).",
+                worstPb.playbook.code, worstPb.playbook.title, worstPb.netR, worstPb.wins, worstPb.losses
+            )
+        } else if (worstPb != null && worstPb.netR < 0.0) {
+            String.format(
+                Locale.US,
+                "Perlu evaluasi ketat: PB %s masih negatif (%+.2fR).",
+                worstPb.playbook.code, worstPb.netR
+            )
+        } else {
+            "Tidak ada Playbook merugi pada periode ini."
+        }
+
+        val streakAdvice = when {
+            recap.worstLossStreak >= 3 ->
+                String.format(
+                    Locale.US,
+                    "Kontrol lot (PERINGATAN): sempat terjadi streak loss %d× beruntun (Max DD %.1fR). Aktifkan Mode Dingin & turunkan lot ke 25%%–50%% sampai kembali profit.",
+                    recap.worstLossStreak, recap.maxDrawdownR
+                )
+            recap.worstLossStreak == 2 ->
+                String.format(
+                    Locale.US,
+                    "Kontrol lot (WASPADA): streak loss %d× beruntun (Max DD %.1fR). Kurangi lot setengah sampai tercipta 1 WIN bersih.",
+                    recap.worstLossStreak, recap.maxDrawdownR
+                )
+            else ->
+                String.format(
+                    Locale.US,
+                    "Kontrol lot (TERKENDALI): streak loss maks %d× (Max DD %.1fR). Tetap patuhi batas drawdown harian.",
+                    recap.worstLossStreak, recap.maxDrawdownR
+                )
+        }
+
+        val directionLine = String.format(
             Locale.US,
-            "(%s: %d selesai, WR %.0f%%, Net %+.2fR)",
-            recap.period.label, recap.closedCount, recap.winRatePct, recap.totalNetR
+            "Bias arah: BUY %d (%+.2fR) · SELL %d (%+.2fR) · Expectancy %+.2fR.",
+            recap.buyClosed, recap.buyNetR, recap.sellClosed, recap.sellNetR, recap.expectancyR
         )
+
+        val body = buildString {
+            appendLine("• $pfStatus")
+            appendLine("• $bestText")
+            appendLine("• $avoidText")
+            appendLine("• $streakAdvice")
+            append("• $directionLine")
+        }
+
         return AiInsightResult(
-            title = "CONTOH · Review Jurnal AI",
-            body = "Contoh keluaran placeholder $sampleStats:\n" +
-                "• Fokuskan eksekusi pada Playbook dengan Profit Factor ≥ 1.20 dan disiplin geser SL ke BE saat +1.0R.\n" +
-                "• Tinjau ulang jam rugi di tab Kalkulator (Backtest WIB) sebelum menambah risiko.\n" +
-                "• Catatan: 5 mesin sinyal utama tetap berjalan normal 24/5 tanpa fitur AI.",
-            isPlaceholder = true,
-            notice = "Fitur AI membutuhkan Firebase (Firebase AI Logic). Saat ini menampilkan contoh placeholder."
+            title = String.format(
+                Locale.US,
+                "Evaluasi Jurnal · %s (%d trade, %+.2fR)",
+                recap.period.label, recap.closedCount, recap.totalNetR
+            ),
+            body = body,
+            isPlaceholder = false,
+            notice = "Dihitung 100% offline dari data SignalRecapSummary lokal."
         )
     }
 
     override suspend fun summarizeMacroRisk(snapshot: EngineSnapshot): AiInsightResult {
-        val newsText = snapshot.nextHighImpactNews?.title ?: "tidak ada berita Tier-1 terdekat"
+        val session = snapshot.session
+        val sessionLine = if (session.isTradable) {
+            "Sesi aktif: ${session.label} (likuiditas terbuka untuk pemantauan sinyal)."
+        } else {
+            "Sesi aktif: ${session.label} (entry baru ditahan — hindari spread lebar)."
+        }
+
+        val highImpactCount = snapshot.economicEvents.count { it.isHighImpactUsd }
+        val nextNews = snapshot.nextHighImpactNews
+        val mins = snapshot.minutesToNextNews
+        val newsLine = when {
+            nextNews != null && mins != null && mins in -15.0..15.0 ->
+                String.format(
+                    Locale.US,
+                    "Berita USD (BAHAYA): %s sedang berlangsung/segera tiba (%.0f mnt, %s WIB). Tahan semua entry baru!",
+                    nextNews.title, mins, MarketSessionClock.formatWibShortDateTime(nextNews.timestampMs)
+                )
+            nextNews != null && mins != null && mins in 15.0..60.0 ->
+                String.format(
+                    Locale.US,
+                    "Berita USD (SIAGA): %s dalam %.0f mnt (%s WIB). Siapkan BE pada posisi aktif.",
+                    nextNews.title, mins, MarketSessionClock.formatWibShortDateTime(nextNews.timestampMs)
+                )
+            nextNews != null ->
+                String.format(
+                    Locale.US,
+                    "Agenda USD berikutnya: %s (%s WIB) · total %d event High-Impact pekan ini.",
+                    nextNews.title, MarketSessionClock.formatWibShortDateTime(nextNews.timestampMs), highImpactCount
+                )
+            else ->
+                if (highImpactCount > 0) {
+                    "Tidak ada berita Tier-1 USD terdekat ($highImpactCount event tercatat di kalender pekan ini)."
+                } else {
+                    "Tidak ada berita Tier-1 USD terdekat yang memblokir sesi ini."
+                }
+        }
+
+        val safetyLine = if (snapshot.globalSafety.isSafeForConfluenceAlert) {
+            String.format(
+                Locale.US,
+                "Status proteksi: AMAN · Stres %s (S_raw %.2f).",
+                snapshot.stress.tier.name, snapshot.stress.sRaw
+            )
+        } else {
+            "Status proteksi: DITAHAN (${snapshot.globalSafety.blockingReason ?: "filter aktif"})."
+        }
+
+        val macroParts = buildList {
+            snapshot.macro.dxyChangePct?.let { add(String.format(Locale.US, "DXY %+.2f%%", it)) }
+            snapshot.macro.us10yChangePct?.let { add(String.format(Locale.US, "US10Y %+.2f%%", it)) }
+            if (snapshot.macro.smtDivergence != SmtDivergenceState.NONE) {
+                add("SMT ${snapshot.macro.smtDivergence.label}")
+            }
+        }
+        val intermarketLine = if (macroParts.isNotEmpty()) {
+            "Konteks intermarket: ${macroParts.joinToString(" · ")}."
+        } else {
+            "Konteks intermarket: menunggu pembaruan feed DXY/US10Y lokal."
+        }
+
         return AiInsightResult(
-            title = "CONTOH · Ringkasan Risiko Makro AI",
-            body = "Contoh keluaran placeholder (sesi ${snapshot.session.label}):\n" +
-                "• Agenda USD berikutnya: $newsText.\n" +
-                "• Saat mendekati berita merah USD, biarkan filter gate & mode dingin melindungi akun.\n" +
-                "• Catatan: Keputusan entry/SL/TP tetap murni dari 5 mesin kuantitatif.",
-            isPlaceholder = true,
-            notice = "Fitur AI membutuhkan Firebase (Firebase AI Logic). Saat ini menampilkan contoh placeholder."
+            title = "Ringkasan Risiko & Agenda USD",
+            body = buildString {
+                appendLine("• $sessionLine")
+                appendLine("• $newsLine")
+                appendLine("• $safetyLine")
+                append("• $intermarketLine")
+            },
+            isPlaceholder = false,
+            notice = "Dihitung 100% offline dari sesi, stres pasar, dan kalender USD tersimpan."
         )
     }
 }

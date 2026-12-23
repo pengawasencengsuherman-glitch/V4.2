@@ -104,16 +104,29 @@ class V39RecapTest {
     }
 
     @Test
-    fun placeholderAiCompanion_isDisconnectedAndClearlyLabeled() = runTest {
+    fun offlineDisciplineEvaluator_computesRealSummaryWithoutPlaceholderLabels() = runTest {
         val repo = PlaceholderAiCompanionRepository()
-        assertFalse(repo.isConnected)
-        val empty = SignalRecapCalculator.compute(emptyList(), RecapPeriod.DAYS_30, 1_766_400_000_000L)
-        val review = repo.reviewPerformance(empty)
-        assertTrue(review.isPlaceholder)
-        assertTrue(review.title.contains("CONTOH"))
-        assertTrue(review.notice.contains("Firebase"))
+        assertTrue(repo.isConnected)
+        val now = 1_766_400_000_000L
+        val signals = listOf(
+            makeSignal("E1", now - 4L * 3_600_000L, PlaybookType.A_TREND, SignalDirection.BUY, SignalStatus.WIN, realizedR = 2.0),
+            makeSignal("E2", now - 3L * 3_600_000L, PlaybookType.B_SWEEP, SignalDirection.SELL, SignalStatus.LOSS, realizedR = -1.0),
+            makeSignal("E3", now - 2L * 3_600_000L, PlaybookType.B_SWEEP, SignalDirection.SELL, SignalStatus.LOSS, realizedR = -1.0),
+            makeSignal("E4", now - 1L * 3_600_000L, PlaybookType.B_SWEEP, SignalDirection.SELL, SignalStatus.LOSS, realizedR = -1.0)
+        )
+        val recap = SignalRecapCalculator.compute(signals, RecapPeriod.DAYS_30, now)
+        val review = repo.reviewPerformance(recap)
+        assertFalse(review.isPlaceholder)
+        assertFalse(review.title.contains("CONTOH"))
+        assertFalse(review.notice.contains("Firebase"))
+        assertTrue(review.body.contains("Profit Factor"))
+        assertTrue(review.body.contains("PB A"))
+        assertTrue(review.body.contains("PB B"))
+        assertTrue(review.body.contains("streak loss 3"))
+
         val macro = repo.summarizeMacroRisk(EngineSnapshot())
-        assertTrue(macro.isPlaceholder)
-        assertTrue(macro.title.contains("CONTOH"))
+        assertFalse(macro.isPlaceholder)
+        assertFalse(macro.title.contains("CONTOH"))
+        assertTrue(macro.body.contains("Sesi aktif"))
     }
 }

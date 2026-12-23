@@ -19,7 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,12 +45,11 @@ import com.example.ui.components.MetricCell
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TerminalCard
-import com.example.ui.theme.AmberDim
-import com.example.ui.theme.AmberGate
 import com.example.ui.theme.BullionGold
 import com.example.ui.theme.CrimsonSell
 import com.example.ui.theme.ElevatedGraphite
 import com.example.ui.theme.EmeraldBuy
+import com.example.ui.theme.EmeraldDim
 import com.example.ui.theme.GoldContainer
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.IceCyan
@@ -310,32 +309,32 @@ fun AiCompanionOptionalCard(
     onDismissInsight: () -> Unit
 ) {
     TerminalCard(
-        borderColor = AmberGate.copy(alpha = 0.35f),
+        borderColor = EmeraldBuy.copy(alpha = 0.35f),
         modifier = Modifier.testTag("ai_companion_card")
     ) {
         SectionHeader(
-            title = "Asisten AI Pendamping (Opsional)",
-            badge = "BUTUH FIREBASE",
-            badgeColor = AmberGate
+            title = "Evaluasi Disiplin Mandiri (Offline)",
+            badge = "100% OFFLINE",
+            badgeColor = EmeraldBuy
         )
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
-                .background(AmberDim.copy(alpha = 0.55f))
+                .background(EmeraldDim.copy(alpha = 0.45f))
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Rounded.Info,
+                imageVector = Icons.Rounded.Shield,
                 contentDescription = null,
-                tint = AmberGate,
+                tint = EmeraldBuy,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Fitur AI membutuhkan Firebase (saat ini hanya contoh placeholder). Mesin sinyal 24/5 tetap berjalan normal tanpa AI.",
+                text = "Evaluasi nyata 100% offline dari Profit Factor, Playbook, streak loss, sesi aktif, dan agenda berita USD — tanpa layanan cloud.",
                 style = MaterialTheme.typography.labelSmall,
                 color = InkPrimary
             )
@@ -355,7 +354,7 @@ fun AiCompanionOptionalCard(
             ) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = BullionGold, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(5.dp))
-                Text("Contoh Review", color = BullionGold, maxLines = 1)
+                Text("Review Jurnal", color = BullionGold, maxLines = 1)
             }
             OutlinedButton(
                 onClick = onRequestMacro,
@@ -365,7 +364,7 @@ fun AiCompanionOptionalCard(
                     .heightIn(min = 48.dp)
                     .testTag("ai_macro_button")
             ) {
-                Text("Contoh Risiko", color = IceCyan, maxLines = 1)
+                Text("Risiko USD", color = IceCyan, maxLines = 1)
             }
         }
 
@@ -384,9 +383,9 @@ fun AiCompanionOptionalCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         StatusPill(
-                            text = if (insight.isPlaceholder) "CONTOH PLACEHOLDER" else "AI AKTIF",
-                            color = if (insight.isPlaceholder) AmberGate else EmeraldBuy,
-                            bgColor = if (insight.isPlaceholder) AmberDim else GoldContainer
+                            text = "ANALISIS OFFLINE",
+                            color = EmeraldBuy,
+                            bgColor = EmeraldDim
                         )
                         IconButton(
                             onClick = onDismissInsight,
@@ -394,7 +393,7 @@ fun AiCompanionOptionalCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Tutup contoh AI",
+                                contentDescription = "Tutup evaluasi offline",
                                 tint = InkSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
